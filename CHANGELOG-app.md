@@ -1,3 +1,13 @@
+## _**v3.0.7**_ (11-27-2026)
+
+- [FIX] **Attribute Filtering**: Device events are only subscribed for attributes that are actually sent to the plugin (custom/per-device filters now stop events too)
+- [FIX] **Remove Capability Settings**: "Remove X" settings also stop sending that capability's attributes, unless another remaining capability still needs them (e.g. thermostats keep temperature/humidity; fans, shades and speakers keep level)
+- [FIX] **Cool/Heat-Only Thermostats**: Report only the device's modes that fit (cool/off or heat/emergency heat/off), including on live mode updates; case-insensitive
+- [FIX] **Startup Performance**: Event subscriptions no longer read every attribute's current value
+- [FIX] **Plugin Health Check**: Always sends the current access token (was empty after a hub reboot)
+- [FIX] **Concurrency**: In-memory timestamps, event/command history and the webCoRE piston list are now safe when handlers run at the same time; history lock can no longer be released by a stale holder or end up with extra permits
+- [FIX] **Misc**: FilterStatus capability filter name, server address/token no longer cached when unknown, main page CSS restored, typing cleanups
+
 ## _**v3.0.6**_ (9-17-2025)
 
 - [UPDATE] **Minimum Plugin Version**: Set to v3.0.6 of the plugin

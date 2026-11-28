@@ -57,8 +57,8 @@ preferences {
 }
 
 // STATICALLY DEFINED VARIABLES
-@Field static final String appVersionFLD  = '3.0.6'
-//@Field static final String appModifiedFLD = '12-14-2025'
+@Field static final String appVersionFLD  = '3.0.7'
+//@Field static final String appModifiedFLD = '11-27-2026'
 @Field static final String branchFLD      = 'master'
 @Field static final String platformFLD    = 'Hubitat'
 @Field static final String pluginNameFLD  = 'Hubitat-v2'
