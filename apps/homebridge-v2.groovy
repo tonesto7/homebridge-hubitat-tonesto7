@@ -151,6 +151,24 @@ preferences {
     ],
 ]
 
+// remove* setting -> attributes to stop sending, unless the device still has a capability whose
+// plugin device type reads them (see AccessoryManager.js / src/devices relevantAttributes)
+@Field static final Map<String, Map<String,List<String>>> remAttrFLD = [
+    removeTemp        : [attrs: ['temperature'],  keepIf: ['Thermostat', 'ThermostatOperatingState']],
+    removeHumidity    : [attrs: ['humidity'],     keepIf: ['Thermostat', 'ThermostatOperatingState']],
+    removeLevel       : [attrs: ['level'],        keepIf: ['Fan', 'FanControl', 'WindowShade', 'Speaker']],
+    removeBattery     : [attrs: ['battery'],      keepIf: []],
+    removeContact     : [attrs: ['contact'],      keepIf: []],
+    removeMotion      : [attrs: ['motion'],       keepIf: []],
+    removePresence    : [attrs: ['presence'],     keepIf: []],
+    removeIlluminance : [attrs: ['illuminance'],  keepIf: []],
+    removeAcceleration: [attrs: ['acceleration'], keepIf: []],
+    removeWater       : [attrs: ['water'],        keepIf: []],
+    removeTamper      : [attrs: ['tamper'],       keepIf: []],
+    removeLock        : [attrs: ['lock'],         keepIf: []],
+    removeValve       : [attrs: ['valve'],        keepIf: []],
+]
+
 @Field static final Map<String, String> capFilterFLD = [
     'Acceleration': 'AccelerationSensor', 'Battery': 'Battery', 'Button': 'Button', 'ColorControl': 'ColorControl', 'ColorTemperature': 'ColorTemperature',
     'Contact': 'ContactSensor', 'Energy': 'EnergyMeter', 'FilterStatus': 'FilterStatus', 'Humidity': 'RelativeHumidityMeasurement', 'Illuminance': 'IlluminanceMeasurement',
@@ -2097,6 +2115,16 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     if (isDeviceInInput('removeThermostatMode', devid)) { ['thermostatMode', 'supportedThermostatModes'].each { atts.remove(it) } }
     if (isDeviceInInput('removeThermostatCoolingSetpoint', devid)) { ['thermostatCoolingSetpoint', 'coolingSetpoint'].each { atts.remove(it) } }
     if (isDeviceInInput('removeThermostatHeatingSetpoint', devid)) { ['thermostatHeatingSetpoint', 'heatingSetpoint'].each { atts.remove(it) } }
+
+    // remove* capability settings: also stop sending their attributes, unless a remaining capability still needs them
+    List<String> remSet = remAttrFLD.keySet().findAll { String k -> isDeviceInInput(k, devid) } as List<String>
+    if (remSet) {
+        Set<String> caps = deviceCapabilityList(device).keySet()
+        remSet.each { String k ->
+            Map<String,List<String>> r = remAttrFLD[k]
+            if (!r.keepIf.any { String c -> c in caps }) { r.attrs.each { String a -> atts.remove(a) } }
+        }
+    }
 
     // Apply custom attribute filters
     Map customFilters = parseCustomFilterStr(getStrSetting('customAttrFilters') ?: '')
