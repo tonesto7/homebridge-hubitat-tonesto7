@@ -1,3 +1,12 @@
+## [Unreleased]
+
+- [FIX] **Carbon Dioxide Sensor**: CO2 level read the wrong attribute (carbonDioxideMeasurement) and showed no value in HomeKit
+- [FIX] **Air Quality Sensor**: Low-battery status follows the Battery capability, so "Remove Battery" removes it
+- [FIX] **Adaptive Lighting**: Device refreshes no longer fail with "A Controller with the type/id ... was already added" for adaptive lighting bulbs (same issue as #261)
+- [FIX] **Removed Characteristics**: Characteristics dropped by a removed capability (e.g. Remove Humidity/Battery, tamper) are now actually removed from cached accessories
+- [FIX] **Attribute Updates**: Updates no longer silently re-add removed or never-configured characteristics (which appeared in HomeKit without handlers)
+- [FIX] **Thermostat**: Cached cooling/heating threshold controls are removed when auto mode isn't supported (e.g. Cool Only / Heat Only)
+
 ## [3.0.6] - 2025-09-17
 
 - [FIX] **Device Command Batching**: Fixed issue where device commands were not being batched correctly
