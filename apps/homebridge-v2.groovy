@@ -130,7 +130,7 @@ preferences {
         'level', 'lightEffects', 'lock', 'motion', 'mute', 'numberOfButtons', 'outlet', 'pm25', 'position', 'power',
         'powerSource', 'presence', 'pushed', 'saturation', 'securityKeypad', 'smoke', 'speed', 'switch', 'supportedFanSpeeds',
         'supportedThermostatModes', 'tamper', 'temperature', 'thermostatFanMode', 'thermostatMode', 'thermostatOperatingState',
-        'thermostatSetpoint', 'valve', 'volume', 'water', 'windowShade',
+        'valve', 'volume', 'water', 'windowShade',
     ],
     capabilities: [
         'AccelerationSensor', 'Actuator', 'AirQuality', 'Alarm', 'AlarmSystemStatus', 'AudioMute', 'Battery', 'Bulb', 'Button',
@@ -378,7 +378,7 @@ def deviceSelectPage() {
                 paragraph spanSmBldBr('What are these for?', sCLRGRY) + spanSm("Creates a virtual device for selected pistons in HomeKit.<br> ${sBULLET} These are useful for use in Home Kit scenes", sCLRGRY)
                 List<Map> pistons = webCoRE_list()
                 input 'pistonList', sENUM, title: inTS('Create Devices for these Pistons', webCore_icon()), required: false, description: inputFooter(sTTS, sCLRGRY, true), multiple: true, options: pistons, submitOnChange: true
-            } else { webCoREFLD = [:]; unsubscribe(webCoRE_handle());  remTsVal(sLASTWU) }
+            } else { webCoRE_clear(); unsubscribe(webCoRE_handle());  remTsVal(sLASTWU) }
             }
         inputDupeValidation()
         }
@@ -2088,8 +2088,8 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     if (!isDeviceInInput('holdableButtonList', devid)) { atts.remove('held') }
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { atts.remove('doubleTapped') }
 
-    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = filterTstatModes(atts['supportedThermostatModes'], ['cool', 'off'], ['cool', 'off']) }
-    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = filterTstatModes(atts['supportedThermostatModes'], ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
+    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
+    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
     if (isDeviceInInput('removeColorControl', devid)) { ['RGB', 'color', 'colorName', 'hue', 'saturation'].each { atts.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { atts.remove('colorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['effectName', 'lightEffects'].each { atts.remove(it) } }
@@ -2112,17 +2112,26 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     return atts
 }
 
-// Keep only the device-reported modes that fit a cool-only/heat-only thermostat; default when it reports none
+// For cool-only/heat-only thermostats, keep only the device-reported modes that fit (default when none do).
+// Used for both the full device data and live supportedThermostatModes events. Other devices: value unchanged.
+private tstatModesFor(String devid, val) {
+    if (isDeviceInInput('tstatCoolList', devid)) { return filterTstatModes(val, ['cool', 'off'], ['cool', 'off']) }
+    if (isDeviceInInput('tstatHeatList', devid)) { return filterTstatModes(val, ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
+    return val
+}
+
 private static List<String> filterTstatModes(val, List<String> allowed, List<String> dflt) {
     List<String> modes
     if (val instanceof List) {
-        modes = ((List)val).collect { it?.toString()?.trim() }
+        modes = ((List)val).collect { it?.toString() }
     } else if (val) {
-        modes = val.toString().replaceAll(/[\[\]"]/, '').split(',').collect { String it -> it.trim() }
+        modes = (List<String>)(val.toString().replaceAll(/[\[\]"]/, '').split(',') as List)
     } else {
         modes = []
     }
-    List<String> res = modes.findAll { String it -> it in allowed }.unique()
+    // normalize case/spacing; drivers report e.g. "Heat" or "emergencyHeat"
+    List<String> norm = modes.collect { String it -> String m = it?.trim()?.toLowerCase()?.replaceAll(/\s+/, ' '); m == 'emergencyheat' ? 'emergency heat' : m }
+    List<String> res = norm.findAll { String it -> it in allowed }.unique()
     return res ?: dflt
 }
 
@@ -2355,6 +2364,10 @@ def changeHandler(evt) {
             Map evtData = [buttonNumber: value]
             sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: 'button', evtValue: attr, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: evtData])
             break
+        case 'supportedThermostatModes':
+            if (deviceid) { value = tstatModesFor(deviceid, value) }
+            sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: attr, evtValue: value, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: null])
+            break
         default:
             sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: attr, evtValue: value, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: null])
             break
@@ -2530,10 +2543,26 @@ private void webCoRE_init(pistonExecutedCbk=null) {
         List tmp = getListSetting('pistonList')
         if (tmp) { logInfo("Subscribed to (${tmp.size()} WebCoRE Pistons)") }
         subscribe(location, webCoRE_handle(), changeHandler)
-        if (!webCoREFLD) {
-            webCoREFLD = [:] + [cbk:true] // pistonExecutedCbk]
-            webCoRE_poll(true)
+        Boolean doPoll; doPoll = false
+        String tok = getTheLock(sWCLF, 'webCoRE_init')
+        try {
+            if (!webCoREFLD) {
+                webCoREFLD = [:] + [cbk:true] // pistonExecutedCbk]
+                doPoll = true
+            }
+        } finally {
+            releaseTheLock(sWCLF, tok)
         }
+        if (doPoll) { webCoRE_poll(true) }
+    }
+}
+
+private void webCoRE_clear() {
+    String tok = getTheLock(sWCLF, 'webCoRE_clear')
+    try {
+        webCoREFLD = [:]
+    } finally {
+        releaseTheLock(sWCLF, tok)
     }
 }
 
@@ -3128,6 +3157,7 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
+    Long waitStart = wnow()
     while (!sema.tryAcquire()) {
         String holder = lockHolderFLD[semaSNum]
         Long timeL = lockTimesFLD[semaSNum]
@@ -3137,6 +3167,20 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
                 sema.release()
                 if (devMode()) { logWarn "overriding lock ${qname} held by ${holder}, $meth" }
             }
+            continue
+        }
+        // Fallback: semaphore taken but no holder/time ever recorded (holder died right after acquiring).
+        // putIfAbsent of a marker lets only one waiter force it open.
+        if (!holder && timeL == null && (wnow() - waitStart) > 30000L) {
+            String mark = "override ${meth} ${Math.random()}".toString()
+            if (lockHolderFLD.putIfAbsent(semaSNum, mark) == null) {
+                if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == null) {
+                    sema.release()
+                    if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
+                }
+                lockHolderFLD.remove(semaSNum, mark)
+            }
+            waitStart = wnow()
             continue
         }
         if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${holder}" }
