@@ -151,13 +151,6 @@ preferences {
     ],
 ]
 
-@Field static final Map<String, String> attMapFLD = [
-    'acceleration': 'Acceleration', 'battery': 'Battery', 'contact': 'Contact', 'energy': 'Energy', 'filterStatus': 'FilterStatus',
-    'humidity': 'Humidity', 'illuminance': 'Illuminance', 'level': 'Level', 'lock': 'Lock', 'motion': 'Motion', 'power': 'Power',
-    'presence': 'Presence', 'securityKeypad' : 'SecurityKeypad', 'speed': 'FanSpeed', 'switch': 'Switch', 'tamper': 'Tamper',
-    'temperature': 'Temp', 'valve': 'Valve', 'water': 'Water', 'pushed': 'PushableButton', 'held': 'HoldableButton', 'doubleTapped': 'DoubleTapableButton'
-]
-
 @Field static final Map<String, String> capFilterFLD = [
     'Acceleration': 'AccelerationSensor', 'Battery': 'Battery', 'Button': 'Button', 'ColorControl': 'ColorControl', 'ColorTemperature': 'ColorTemperature',
     'Contact': 'ContactSensor', 'Energy': 'EnergyMeter', 'FilterStatus': 'FilterStatus', 'Humidity': 'RelativeHumidityMeasurement', 'Illuminance': 'IlluminanceMeasurement',
@@ -2095,8 +2088,8 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     if (!isDeviceInInput('holdableButtonList', devid)) { atts.remove('held') }
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { atts.remove('doubleTapped') }
 
-    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = ['cool', 'off'] }
-    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = ['heat', 'off'] }
+    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = filterTstatModes(atts['supportedThermostatModes'], ['cool', 'off'], ['cool', 'off']) }
+    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = filterTstatModes(atts['supportedThermostatModes'], ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
     if (isDeviceInInput('removeColorControl', devid)) { ['RGB', 'color', 'colorName', 'hue', 'saturation'].each { atts.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { atts.remove('colorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['effectName', 'lightEffects'].each { atts.remove(it) } }
@@ -2117,6 +2110,20 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     ((List)((Map<String,Map>)state.deviceFiltersMap)?.get(devid)?.attributes)?.each { attr -> atts.remove(attr) }
 
     return atts
+}
+
+// Keep only the device-reported modes that fit a cool-only/heat-only thermostat; default when it reports none
+private static List<String> filterTstatModes(val, List<String> allowed, List<String> dflt) {
+    List<String> modes
+    if (val instanceof List) {
+        modes = ((List)val).collect { it?.toString()?.trim() }
+    } else if (val) {
+        modes = val.toString().replaceAll(/[\[\]"]/, '').split(',').collect { String it -> it.trim() }
+    } else {
+        modes = []
+    }
+    List<String> res = modes.findAll { String it -> it in allowed }.unique()
+    return res ?: dflt
 }
 
 def getAllData() {
@@ -2225,7 +2232,6 @@ void registerChangeHandler(List devices, Boolean showlog=false) {
                     if (skipAtt) { return }
                 }
 
-                if (attMapFLD.any { String k, String v -> att == k && isDeviceInInput("remove${v}".toString(), devid) }) { return }
                 if (
                     (att == 'pushed' && !isDeviceInInput('pushableButtonList', devid)) ||
                     (att == 'held' && !isDeviceInInput('holdableButtonList', devid)) ||
@@ -2311,15 +2317,20 @@ def changeHandler(evt) {
             if (getBoolSetting('enableWebCoRE')) {
                 sendEvt = false
                 if ((String)evt.value == 'pistonList') {
-                    List<Map> p; p = [] + ((List<Map>)webCoREFLD?.pistons ?: [])
                     Map d = evt.jsonData ?: [:]
                     //if (evtLog) { logDebug("got webCoRE islist: ${d.pistons.is(List)} ${d}") }
                     if (d.id && d.pistons) {
-                        List<Map> pl = d.pistons as List<Map>
-                        p.removeAll { it.iid == d.id }
-                        p += pl.collect { [iid:d.id] + it }.sort { (String)it.n }
-                        def a = webCoREFLD?.cbk
-                        webCoREFLD = [cbk: a, updated: wnow(), pistons: p]
+                        String tok = getTheLock(sWCLF, 'webCoRE pistonList')
+                        try {
+                            List<Map> p; p = [] + ((List<Map>)webCoREFLD?.pistons ?: [])
+                            List<Map> pl = d.pistons as List<Map>
+                            p.removeAll { it.iid == d.id }
+                            p += pl.collect { [iid:d.id] + it }.sort { (String)it.n }
+                            def a = webCoREFLD?.cbk
+                            webCoREFLD = [cbk: a, updated: wnow(), pistons: p]
+                        } finally {
+                            releaseTheLock(sWCLF, tok)
+                        }
                         updTsVal(sLASTWU)
                     }
 
@@ -2436,10 +2447,12 @@ String getServerAddress() {
     if (sv == sNULL) {
         Map pluginDetails = (Map)gtState('pluginDetails') ?: [:]
         sv = "${pluginDetails.pluginIP}:${pluginDetails.pluginPort}".toString()
-        updTsVal(sSVR, sv)
+        // only cache once the plugin's IP and port are known; otherwise retry next call
+        if (pluginDetails.pluginIP && pluginDetails.pluginPort) { updTsVal(sSVR, sv) }
         updTsVal(sDBG, getBoolSetting('showDebugLogs').toString())
         updTsVal(sEVT, getBoolSetting('showEventLogs').toString())
-        updTsVal(sATK, (String)gtState('accessToken'))
+        String atk = (String)gtState('accessToken')
+        if (atk) { updTsVal(sATK, atk) } else { remTsVal(sATK) }
         updTsVal('lastActTs')
     }
     return sv
@@ -2984,7 +2997,7 @@ private void addToHistory(String logKey, Map data, Integer max=10) {
     String appId = gtAppId()
     Boolean ssOk = true
     /* groovylint-disable-next-line UnusedVariable */
-    getTheLock(sHMLF, "addToHistory(${logKey})")
+    String tok = getTheLock(sHMLF, "addToHistory(${logKey})")
     try {
         Map<String,List<Map>> memStore = historyMapFLD[appId] ?: [:]
         List<Map> eData; eData = (List<Map>)memStore[logKey] ?: []
@@ -2994,7 +3007,7 @@ private void addToHistory(String logKey, Map data, Integer max=10) {
         if (!ssOk || lsiz > max) { eData = eData.drop((lsiz - max)) }
         updMemStoreItem(logKey, eData)
     } finally {
-        releaseTheLock(sHMLF)
+        releaseTheLock(sHMLF, tok)
     }
 }
 
@@ -3020,22 +3033,22 @@ private void logPrefix(String lvl, String msg, String color = sNULL) {
 }
 
 private List<Map> getCmdHistory() {
-    getTheLock(sHMLF, 'getCmdHistory')
+    String tok = getTheLock(sHMLF, 'getCmdHistory')
     try {
         List<Map> his = getMemStoreItem('cmdHistory')
         return ([] + (his ?: [])) as List<Map>
     } finally {
-        releaseTheLock(sHMLF)
+        releaseTheLock(sHMLF, tok)
     }
 }
 
 private List<Map> getEvtHistory() {
-    getTheLock(sHMLF, 'getEvtHistory')
+    String tok = getTheLock(sHMLF, 'getEvtHistory')
     try {
         List<Map> his = getMemStoreItem('evtHistory')
         return ([] + (his ?: [])) as List<Map>
     } finally {
-        releaseTheLock(sHMLF)
+        releaseTheLock(sHMLF, tok)
     }
 }
 
@@ -3080,12 +3093,14 @@ static void mb(String meth=sNULL) {
 
 @Field static final String sHMLF = 'theHistMapLockFLD'
 @Field static Semaphore histMapLockFLD = new Semaphore(1)
+@Field static final String sWCLF = 'theWebCoRELockFLD'
+@Field static Semaphore webCoRELockFLD = new Semaphore(1)
 
 
 @CompileStatic
 static Integer getSemaNum(String name) {
     //log.warn 'unrecognized lock name...'
-    return (name == sHMLF) ? 0 : 0
+    return (name == sWCLF) ? 1 : 0
 }
 
 
@@ -3094,6 +3109,8 @@ static Semaphore getSema(Integer snum) {
     switch (snum) {
         case 0:
             return histMapLockFLD
+        case 1:
+            return webCoRELockFLD
         default: // log.error "bad hash result $snum"
             return null
     }
@@ -3102,47 +3119,43 @@ static Semaphore getSema(Integer snum) {
 @Field static final Map<String,Long> lockTimesFLD = new ConcurrentHashMap<String,Long>()
 @Field static final Map<String,String> lockHolderFLD = new ConcurrentHashMap<String,String>()
 
+// Each acquire gets a unique token stored in lockHolderFLD; only the current token holder can release.
+// A waiter may force-release a holder stuck > 30s (timed from that holder's acquire); remove(key, token)
+// is atomic, so only one waiter wins the override and the stale holder's later release is a no-op.
 @CompileStatic
-void getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
-    Boolean a = getTheLockW(qname, meth, longWait)
-}
-
-@CompileStatic
-Boolean getTheLockW(String qname, String meth=sNULL, Boolean longWait=false) {
+String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     Long waitT = longWait ? 1000L : 60L
-    Boolean wait; wait = false
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
     while (!sema.tryAcquire()) {
-        // did not get the lock
-        Long timeL; timeL = lockTimesFLD[semaSNum]
-        if (timeL == null) {
-            timeL = wnow()
-            lockTimesFLD[semaSNum] = timeL
+        String holder = lockHolderFLD[semaSNum]
+        Long timeL = lockTimesFLD[semaSNum]
+        if (holder && timeL != null && (wnow() - timeL) > 30000L) {
+            if (lockHolderFLD.remove(semaSNum, holder)) {
+                lockTimesFLD.remove(semaSNum)
+                sema.release()
+                if (devMode()) { logWarn "overriding lock ${qname} held by ${holder}, $meth" }
+            }
+            continue
         }
-        if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${(String)lockHolderFLD[semaSNum]}" }
+        if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${holder}" }
         wpauseExecution(waitT)
-        wait = true
-        if ((wnow() - timeL) > 30000L) {
-            releaseTheLock(qname)
-            if (devMode()) { logWarn "overriding lock $meth" }
-        }
     }
-    lockTimesFLD[semaSNum] = wnow()
-    lockHolderFLD[semaSNum] = "${gtAppId()} ${meth}".toString()
-    return wait
+    String token = "${gtAppId()} ${meth} ${wnow()} ${Math.random()}".toString()
+    lockTimesFLD[semaSNum] = wnow()   // set before the holder token so a waiter never pairs a new token with an old time
+    lockHolderFLD[semaSNum] = token
+    return token
 }
 
 @CompileStatic
-static void releaseTheLock(String qname) {
+static void releaseTheLock(String qname, String token) {
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
-    Semaphore sema = getSema(semaNum)
-    lockTimesFLD.remove(semaSNum)
-    lockHolderFLD.remove(semaSNum)
-    // binary lock: never hold more than 1 permit, even if a stale holder releases after a forced override
-    if (sema.availablePermits() < 1) { sema.release() }
+    if (token && lockHolderFLD.remove(semaSNum, token)) {
+        lockTimesFLD.remove(semaSNum)
+        getSema(semaNum).release()
+    }
 }
 
 static String gtDevId(dev) { return (String)dev.getId() }
