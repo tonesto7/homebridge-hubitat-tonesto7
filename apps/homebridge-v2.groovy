@@ -129,7 +129,7 @@ preferences {
         'level', 'lightEffects', 'lock', 'motion', 'mute', 'numberOfButtons', 'outlet', 'pm25', 'position', 'power',
         'powerSource', 'presence', 'pushed', 'saturation', 'securityKeypad', 'smoke', 'speed', 'switch', 'supportedFanSpeeds',
         'supportedThermostatModes', 'tamper', 'temperature', 'thermostatFanMode', 'thermostatMode', 'thermostatOperatingState',
-        'thermostatSetPoint', 'valve', 'volume', 'water', 'windowShade',
+        'thermostatSetpoint', 'valve', 'volume', 'water', 'windowShade',
     ],
     capabilities: [
         'AccelerationSensor', 'Actuator', 'AirQuality', 'Alarm', 'AlarmSystemStatus', 'AudioMute', 'Battery', 'Bulb', 'Button',
@@ -154,7 +154,7 @@ preferences {
     'acceleration': 'Acceleration', 'battery': 'Battery', 'contact': 'Contact', 'energy': 'Energy', 'filterStatus': 'FilterStatus',
     'humidity': 'Humidity', 'illuminance': 'Illuminance', 'level': 'Level', 'lock': 'Lock', 'motion': 'Motion', 'power': 'Power',
     'presence': 'Presence', 'securityKeypad' : 'SecurityKeypad', 'speed': 'FanSpeed', 'switch': 'Switch', 'tamper': 'Tamper',
-    'temperature': 'Temp', 'valve': 'Valve', 'pushed': 'PushableButton', 'held': 'HoldableButton', 'doubleTapped': 'DoubleTapableButton'
+    'temperature': 'Temp', 'valve': 'Valve', 'water': 'Water', 'pushed': 'PushableButton', 'held': 'HoldableButton', 'doubleTapped': 'DoubleTapableButton'
 ]
 
 @Field static final Map<String, String> capFilterFLD = [
@@ -1855,7 +1855,7 @@ private void checkPluginHealth() {
     
     sendHttpPost("http://${state.pluginDetails.pluginIP}:${state.pluginDetails.pluginPort}/healthCheck", [
         app_id: gtAppId(),
-        access_token: getTsVal(sATK),
+        access_token: (String)state.accessToken,
         app_version: appVersionFLD,
         hubDateTime: new Date().format('yyyy-MM-dd HH:mm:ss z', (TimeZone)location.timeZone)
     ], 'pluginHealthCheckResponse', getBoolSetting('showDebugLogs'))
@@ -2310,7 +2310,7 @@ def changeHandler(evt) {
             if (getBoolSetting('enableWebCoRE')) {
                 sendEvt = false
                 if ((String)evt.value == 'pistonList') {
-                    List<Map> p; p = (List<Map>)webCoREFLD?.pistons ?: []
+                    List<Map> p; p = [] + ((List<Map>)webCoREFLD?.pistons ?: [])
                     Map d = evt.jsonData ?: [:]
                     //if (evtLog) { logDebug("got webCoRE islist: ${d.pistons.is(List)} ${d}") }
                     if (d.id && d.pistons) {
@@ -2534,7 +2534,7 @@ private void webCoRE_poll(Boolean now = false) {
 }
 
 static List webCoRE_list() {
-    return ((List<Map>)webCoREFLD?.pistons)?.sort { it?.n }?.collect { [(it?.id): ((String)it?.a)?.replaceAll('<[^>]*>', sBLANK)] }
+    return ((List<Map>)webCoREFLD?.pistons)?.sort(false) { it?.n }?.collect { [(it?.id): ((String)it?.a)?.replaceAll('<[^>]*>', sBLANK)] }
 }
 
 static Map getPistonById(String rId) {
