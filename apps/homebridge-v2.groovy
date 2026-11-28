@@ -19,6 +19,7 @@ import groovy.transform.Field
 import groovy.transform.CompileStatic
 
 import java.text.SimpleDateFormat
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.zip.GZIPOutputStream
 
@@ -1048,7 +1049,7 @@ def deviceDebugPage() {
 
         if (devMode()) {
             section(sectHead('TimeStamp Debug Data')) {
-                Map tsMap = tsDtMapFLD[gtAppId()] ?: [:]
+                Map tsMap = gtTsMap()
                 paragraph "${tsMap}"
             }
         }
@@ -2801,44 +2802,46 @@ private List codeUpdateItems(Boolean shrt=false) {
     return updItems
 }
 
-@Field volatile static Map<String,Map> tsDtMapFLD = [:]
+// Shared by every concurrently running handler: outer and per-app maps are ConcurrentHashMaps (no null values)
+@Field static final Map<String,Map> tsDtMapFLD = new ConcurrentHashMap<String,Map>()
+
+@CompileStatic
+private Map<String,String> gtTsMap() {
+    String appId = gtAppId()
+    Map<String,String> m; m = (Map<String,String>)tsDtMapFLD[appId]
+    if (m == null) {
+        tsDtMapFLD.putIfAbsent(appId, new ConcurrentHashMap<String,String>())
+        m = (Map<String,String>)tsDtMapFLD[appId]
+    }
+    return m
+}
 
 @CompileStatic
 Integer getLastTsValSecs(String val, Integer nullVal=1000000) {
-    String appId = gtAppId()
-    Map tsMap = tsDtMapFLD[appId] ?: [:]
+    Map tsMap = gtTsMap()
     return (val && tsMap && tsMap[val]) ? GetTimeDiffSeconds((String)tsMap[val]).toInteger() : nullVal
 }
 
 @CompileStatic
 private void updTsVal(String key, String dt=sNULL) {
-    String appId = gtAppId()
-    Map data = tsDtMapFLD[appId] ?: [:]
-    if (key) { data[key] = dt ?: getDtNow() }
-    tsDtMapFLD[appId] = data
-// tsDtMapFLD = tsDtMapFLD
+    if (key) { gtTsMap()[key] = dt ?: getDtNow() }
 }
 
 private void remTsVal(key) {
-    String appId = gtAppId()
-    Map data = tsDtMapFLD[appId] ?: [:]
+    Map data = gtTsMap()
     if (key) {
-        if (key.is(List)) {
-            List<String> klist = (List)key
-            klist.each { k -> if (data.containsKey(k)) { data.remove(k) } }
+        if (key instanceof List) {
+            ((List)key).each { k -> if (k != null) { data.remove(k) } }
         } else {
             String ks = key
-            if (ks && data.containsKey(ks)) { data.remove(ks) }
+            if (ks) { data.remove(ks) }
         }
-        tsDtMapFLD[appId] = data
-    // tsDtMapFLD = tsDtMapFLD
     }
 }
 
 @CompileStatic
 private String getTsVal(String val) {
-    String appId = gtAppId()
-    Map tsMap = tsDtMapFLD[appId]
+    Map tsMap = gtTsMap()
     if (val && tsMap && tsMap[val]) { return (String)tsMap[val] }
     return sNULL
 }
@@ -2982,20 +2985,17 @@ private void addToHistory(String logKey, Map data, Integer max=10) {
     Boolean ssOk = true
     /* groovylint-disable-next-line UnusedVariable */
     getTheLock(sHMLF, "addToHistory(${logKey})")
-    // log.trace "lock wait: ${aa}"
-
-    Map<String,List<Map>> memStore = historyMapFLD[appId] ?: [:]
-    List<Map> eData; eData = (List<Map>)memStore[logKey] ?: []
-    if (eData.find { it?.data == data }) {
+    try {
+        Map<String,List<Map>> memStore = historyMapFLD[appId] ?: [:]
+        List<Map> eData; eData = (List<Map>)memStore[logKey] ?: []
+        if (eData.find { it?.data == data }) { return }
+        eData.push([dt: getDtNow(), gt: wnow(), data: data])
+        Integer lsiz = eData.size()
+        if (!ssOk || lsiz > max) { eData = eData.drop((lsiz - max)) }
+        updMemStoreItem(logKey, eData)
+    } finally {
         releaseTheLock(sHMLF)
-        return
-}
-    eData.push([dt: getDtNow(), gt: wnow(), data: data])
-    Integer lsiz = eData.size()
-    if (!ssOk || lsiz > max) { eData = eData.drop((lsiz - max)) }
-    updMemStoreItem(logKey, eData)
-
-    releaseTheLock(sHMLF)
+    }
 }
 
 private void logDebug(String msg)  { if (getBoolSetting('showDebugLogs')) { logPrefix(sDBG, msg, 'purple') } }
@@ -3021,26 +3021,22 @@ private void logPrefix(String lvl, String msg, String color = sNULL) {
 
 private List<Map> getCmdHistory() {
     getTheLock(sHMLF, 'getCmdHistory')
-    // log.trace "lock wait: ${aa}"
-
-    List<Map> his; his = getMemStoreItem('cmdHistory')
-    if (his == null) { his = [] }
-    List<Map> newHis = [] + his as List<Map>
-
-    releaseTheLock(sHMLF)
-    return newHis
+    try {
+        List<Map> his = getMemStoreItem('cmdHistory')
+        return ([] + (his ?: [])) as List<Map>
+    } finally {
+        releaseTheLock(sHMLF)
+    }
 }
 
 private List<Map> getEvtHistory() {
     getTheLock(sHMLF, 'getEvtHistory')
-    // log.trace "lock wait: ${aa}"
-
-    List<Map> his; his = getMemStoreItem('evtHistory')
-    if (his == null) { his = [] }
-    List<Map> newHis = [] + his as List<Map>
-
-    releaseTheLock(sHMLF)
-    return newHis
+    try {
+        List<Map> his = getMemStoreItem('evtHistory')
+        return ([] + (his ?: [])) as List<Map>
+    } finally {
+        releaseTheLock(sHMLF)
+    }
 }
 
 // private void clearHistory() {
@@ -3103,8 +3099,8 @@ static Semaphore getSema(Integer snum) {
     }
 }
 
-@Field volatile static Map<String,Long> lockTimesFLD = [:]
-@Field volatile static Map<String,String> lockHolderFLD = [:]
+@Field static final Map<String,Long> lockTimesFLD = new ConcurrentHashMap<String,Long>()
+@Field static final Map<String,String> lockHolderFLD = new ConcurrentHashMap<String,String>()
 
 @CompileStatic
 void getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
@@ -3124,7 +3120,6 @@ Boolean getTheLockW(String qname, String meth=sNULL, Boolean longWait=false) {
         if (timeL == null) {
             timeL = wnow()
             lockTimesFLD[semaSNum] = timeL
-        // lockTimesFLD = lockTimesFLD
         }
         if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${(String)lockHolderFLD[semaSNum]}" }
         wpauseExecution(waitT)
@@ -3135,9 +3130,7 @@ Boolean getTheLockW(String qname, String meth=sNULL, Boolean longWait=false) {
         }
     }
     lockTimesFLD[semaSNum] = wnow()
-    // lockTimesFLD = lockTimesFLD
     lockHolderFLD[semaSNum] = "${gtAppId()} ${meth}".toString()
-    // lockHolderFLD = lockHolderFLD
     return wait
 }
 
@@ -3146,11 +3139,10 @@ static void releaseTheLock(String qname) {
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
-    lockTimesFLD[semaSNum] = (Long)null
-    // lockTimesFLD = lockTimesFLD
-    lockHolderFLD[semaSNum] = sNULL
-    // lockHolderFLD = lockHolderFLD
-    sema.release()
+    lockTimesFLD.remove(semaSNum)
+    lockHolderFLD.remove(semaSNum)
+    // binary lock: never hold more than 1 permit, even if a stale holder releases after a forced override
+    if (sema.availablePermits() < 1) { sema.release() }
 }
 
 static String gtDevId(dev) { return (String)dev.getId() }
