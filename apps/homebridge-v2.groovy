@@ -375,7 +375,7 @@ def deviceSelectPage() {
             input 'tstatFanList', 'capability.thermostat', title: inTS("Thermostats + Fan: (${tstatFanList ? tstatFanList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'tstatCoolList', 'capability.thermostat', title: inTS("Cool Only Thermostats: (${tstatCoolList ? tstatCoolList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'tstatHeatList', 'capability.thermostat', title: inTS("Heat Only Thermostats: (${tstatHeatList ? tstatHeatList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
-            List<String> tstatBoth = ((List)settings.tstatCoolList)?.findAll { c -> ((List)settings.tstatHeatList)?.any { h -> gtDevId(h) == gtDevId(c) } }?.collect { (String)it.displayName }
+            List<String> tstatBoth = tstatBothNames()
             if (tstatBoth) { paragraph spanSmBldBr('Conflict: selected as both Cool Only and Heat Only', sCLRRED) + spanSm("These are treated as normal thermostats until removed from one list: ${tstatBoth.join(', ')}", sCLRRED) }
 
             input 'fanList', sCAP_SW, title: inTS("Fans: (${fanList ? fanList.size() : 0} Selected)", 'fan_on'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
@@ -1288,7 +1288,7 @@ def installed() {
 
 def updated() {
     logDebug("${(String)app.name} | updated() has been called...")
-    List<String> tstatBoth = ((List)settings.tstatCoolList)?.findAll { c -> ((List)settings.tstatHeatList)?.any { h -> gtDevId(h) == gtDevId(c) } }?.collect { (String)it.displayName }
+    List<String> tstatBoth = tstatBothNames()
     if (tstatBoth) { logWarn("In both Cool Only and Heat Only thermostat lists (treated as normal thermostats until removed from one): ${tstatBoth.join(', ')}") }
     state.installData = state.installData ?: [initVer: appVersionFLD, dt: getDtNow(), updatedDt: getDtNow(), shownDonation: false]
     unsubscribe()
@@ -2147,6 +2147,11 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     ((List)((Map<String,Map>)state.deviceFiltersMap)?.get(devid)?.attributes)?.each { attr -> atts.remove(attr) }
 
     return atts
+}
+
+// Display names of thermostats selected in both Cool Only and Heat Only lists (a conflict)
+private List<String> tstatBothNames() {
+    return ((List)settings.tstatCoolList)?.findAll { c -> ((List)settings.tstatHeatList)?.any { h -> gtDevId(h) == gtDevId(c) } }?.collect { (String)it.displayName } ?: []
 }
 
 // 'cool' / 'heat' when the thermostat is in exactly one of the cool-only / heat-only lists.
@@ -3193,19 +3198,29 @@ static Semaphore getSema(Integer snum) {
 
 @Field static final Map<String,Long> lockTimesFLD = new ConcurrentHashMap<String,Long>()
 @Field static final Map<String,String> lockHolderFLD = new ConcurrentHashMap<String,String>()
-@Field static final String sLKOVR = 'override '
-// Per-lock release counter, bumped before every sema.release(). A waiter only forces an unowned lock
-// open if the counter is unchanged since it started its 30s timer, so it can never free a lock that
-// was released and re-acquired meanwhile. Releases of a binary lock are serialized (owner, or the one
-// waiter holding the override marker), so a plain read+write increment is enough.
+// Lock generation: goes up exactly once per release. Whoever returns a permit (the holder, or a waiter
+// overriding a stuck/dead holder) must first win a compare-and-set from the generation it observed to
+// gen+1. Only one party can win per generation, so the binary semaphore never gains a second permit,
+// even if a holder stalls mid-release and resumes after being overridden (its CAS then fails).
 @Field static final Map<String,Long> lockGenFLD = new ConcurrentHashMap<String,Long>()
 
 @CompileStatic
-static void bumpLockGen(String semaSNum) { lockGenFLD[semaSNum] = ((Long)lockGenFLD[semaSNum] ?: 0L) + 1L }
+static Long gtLockGen(String semaSNum) { Long g = lockGenFLD[semaSNum]; return g == null ? 0L : g }
 
-// Each acquire gets a unique token stored in lockHolderFLD; only the current token holder can release.
-// A waiter may force-release a holder stuck > 30s (timed from that holder's acquire); remove(key, token)
-// is atomic, so only one waiter wins the override and the stale holder's later release is a no-op.
+@CompileStatic
+static Boolean casLockGen(String semaSNum, Long expect) {
+    // generation 0 is never stored: the first release creates the entry
+    return expect == 0L ? (lockGenFLD.putIfAbsent(semaSNum, 1L) == null) : lockGenFLD.replace(semaSNum, expect, expect + 1L)
+}
+
+// Each acquire records its time, then a unique token in lockHolderFLD. Releasing requires removing that
+// exact token (remove(key, token)) and then winning the generation CAS.
+// Waiters recover two failure cases, both after 30s:
+//  1. a recorded holder stuck > 30s since its acquire: take its token away, win the CAS, release
+//  2. the semaphore is held with no holder recorded (holder died between acquiring and recording its
+//     token, or mid-release). A normal acquire/release passes through this state for an instant, so the
+//     timer restarts whenever holder, time or generation changes; a release since the timer started
+//     changes the generation, so the CAS fails and the waiter backs off.
 @CompileStatic
 String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     Long waitT = longWait ? 1000L : 60L
@@ -3213,32 +3228,22 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
     Long unownedSince; unownedSince = null
-    String seen; seen = null   // holder|time|release-count observed on the previous poll
+    String seen; seen = null   // holder|time|generation observed on the previous poll
     Long seenGen; seenGen = null
     while (!sema.tryAcquire()) {
+        Long gen = gtLockGen(semaSNum)   // read before holder/time, like releaseTheLock
         String holder = lockHolderFLD[semaSNum]
         Long timeL = lockTimesFLD[semaSNum]
-        Boolean owned = holder && !holder.startsWith(sLKOVR)   // an override marker is not an owner
-        // 1. A recorded holder stuck > 30s since its acquire: take its token away atomically.
-        if (owned && timeL != null && (wnow() - timeL) > 30000L) {
-            if (lockHolderFLD.remove(semaSNum, holder)) {
-                lockTimesFLD.remove(semaSNum)
-                bumpLockGen(semaSNum)
+        if (holder && timeL != null && (wnow() - timeL) > 30000L) {
+            if (lockHolderFLD.remove(semaSNum, holder) && casLockGen(semaSNum, gen)) {
+                lockTimesFLD.remove(semaSNum, timeL)
                 sema.release()
                 if (devMode()) { logWarn "overriding lock ${qname} held by ${holder}, $meth" }
             }
             continue
         }
-        // 2. Semaphore taken with no real holder: a holder died before recording its token or mid-release
-        //    (time may or may not be set), or a waiter died holding an override marker. Normal acquire/release
-        //    passes through this state for an instant, so only act once it persists on every poll for 30s.
-        //    Taking the marker (putIfAbsent / replace) lets only one waiter force it open; the marker is
-        //    always removed in finally.
-        //    The timer restarts whenever holder or time changes, so a live waiter's marker or a new
-        //    acquirer's time (recorded just before its token) never counts as stuck.
-        Long gen = lockGenFLD[semaSNum]
         String cur = "${holder}|${timeL}|${gen}".toString()
-        if (owned || sema.availablePermits() > 0) {
+        if (holder || sema.availablePermits() > 0) {
             unownedSince = null
             seen = null
         } else if (unownedSince == null || cur != seen) {
@@ -3246,22 +3251,10 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
             seen = cur
             seenGen = gen
         } else if ((wnow() - unownedSince) > 30000L) {
-            String mark = "${sLKOVR}${meth} ${Math.random()}".toString()
-            Boolean got = holder ? lockHolderFLD.replace(semaSNum, holder, mark) : (lockHolderFLD.putIfAbsent(semaSNum, mark) == null)
-            if (got) {
-                try {
-                    // release only if nothing changed since we started watching (no new acquirer's time)
-                    // checked after taking the marker: any release since the timer started (including the
-                    // previous overrider's, which bumps the counter before dropping its marker) means back off
-                    if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == timeL && lockGenFLD[semaSNum] == seenGen) {
-                        if (timeL != null) { lockTimesFLD.remove(semaSNum, timeL) }
-                        bumpLockGen(semaSNum)
-                        sema.release()
-                        if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
-                    }
-                } finally {
-                    lockHolderFLD.remove(semaSNum, mark)
-                }
+            if (sema.availablePermits() < 1 && lockHolderFLD[semaSNum] == null && casLockGen(semaSNum, seenGen)) {
+                if (timeL != null) { lockTimesFLD.remove(semaSNum, timeL) }
+                sema.release()
+                if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
             }
             unownedSince = null
             seen = null
@@ -3280,9 +3273,9 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
 static void releaseTheLock(String qname, String token) {
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
-    if (token && lockHolderFLD.remove(semaSNum, token)) {
+    Long g = gtLockGen(semaSNum)   // read before removing the token: if we stall after that, an overrider wins with g
+    if (token && lockHolderFLD.remove(semaSNum, token) && casLockGen(semaSNum, g)) {
         lockTimesFLD.remove(semaSNum)
-        bumpLockGen(semaSNum)
         getSema(semaNum).release()
     }
 }
