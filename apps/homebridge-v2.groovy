@@ -1288,6 +1288,8 @@ def installed() {
 
 def updated() {
     logDebug("${(String)app.name} | updated() has been called...")
+    List<String> tstatBoth = ((List)settings.tstatCoolList)?.findAll { c -> ((List)settings.tstatHeatList)?.any { h -> gtDevId(h) == gtDevId(c) } }?.collect { (String)it.displayName }
+    if (tstatBoth) { logWarn("In both Cool Only and Heat Only thermostat lists (treated as normal thermostats until removed from one): ${tstatBoth.join(', ')}") }
     state.installData = state.installData ?: [initVer: appVersionFLD, dt: getDtNow(), updatedDt: getDtNow(), shownDonation: false]
     unsubscribe()
     appCleanup()
@@ -1984,9 +1986,6 @@ Map<String,Integer> deviceCapabilityList(device) {
     // in either list (even both, a conflict) it's a thermostat; only an exact cool/heat-only choice drops a setpoint
     if (isDeviceInInput('tstatCoolList', devid) || isDeviceInInput('tstatHeatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
     String tOnly = tstatOnly(devid)
-    if (!tOnly && isDeviceInInput('tstatCoolList', devid) && isDeviceInInput('tstatHeatList', devid)) {
-        logWarn("${device.displayName} is in both Cool Only and Heat Only thermostat lists; treating it as a normal thermostat. Remove it from one list.")
-    }
     if (tOnly == 'cool') { capItems.remove('ThermostatHeatingSetpoint') }
     if (tOnly == 'heat') { capItems.remove('ThermostatCoolingSetpoint') }
 
@@ -3195,6 +3194,14 @@ static Semaphore getSema(Integer snum) {
 @Field static final Map<String,Long> lockTimesFLD = new ConcurrentHashMap<String,Long>()
 @Field static final Map<String,String> lockHolderFLD = new ConcurrentHashMap<String,String>()
 @Field static final String sLKOVR = 'override '
+// Per-lock release counter, bumped before every sema.release(). A waiter only forces an unowned lock
+// open if the counter is unchanged since it started its 30s timer, so it can never free a lock that
+// was released and re-acquired meanwhile. Releases of a binary lock are serialized (owner, or the one
+// waiter holding the override marker), so a plain read+write increment is enough.
+@Field static final Map<String,Long> lockGenFLD = new ConcurrentHashMap<String,Long>()
+
+@CompileStatic
+static void bumpLockGen(String semaSNum) { lockGenFLD[semaSNum] = ((Long)lockGenFLD[semaSNum] ?: 0L) + 1L }
 
 // Each acquire gets a unique token stored in lockHolderFLD; only the current token holder can release.
 // A waiter may force-release a holder stuck > 30s (timed from that holder's acquire); remove(key, token)
@@ -3206,7 +3213,8 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
     Long unownedSince; unownedSince = null
-    String seen; seen = null   // holder|time observed on the previous poll
+    String seen; seen = null   // holder|time|release-count observed on the previous poll
+    Long seenGen; seenGen = null
     while (!sema.tryAcquire()) {
         String holder = lockHolderFLD[semaSNum]
         Long timeL = lockTimesFLD[semaSNum]
@@ -3215,6 +3223,7 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
         if (owned && timeL != null && (wnow() - timeL) > 30000L) {
             if (lockHolderFLD.remove(semaSNum, holder)) {
                 lockTimesFLD.remove(semaSNum)
+                bumpLockGen(semaSNum)
                 sema.release()
                 if (devMode()) { logWarn "overriding lock ${qname} held by ${holder}, $meth" }
             }
@@ -3227,21 +3236,26 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
         //    always removed in finally.
         //    The timer restarts whenever holder or time changes, so a live waiter's marker or a new
         //    acquirer's time (recorded just before its token) never counts as stuck.
-        String cur = "${holder}|${timeL}".toString()
+        Long gen = lockGenFLD[semaSNum]
+        String cur = "${holder}|${timeL}|${gen}".toString()
         if (owned || sema.availablePermits() > 0) {
             unownedSince = null
             seen = null
         } else if (unownedSince == null || cur != seen) {
             unownedSince = wnow()
             seen = cur
+            seenGen = gen
         } else if ((wnow() - unownedSince) > 30000L) {
             String mark = "${sLKOVR}${meth} ${Math.random()}".toString()
             Boolean got = holder ? lockHolderFLD.replace(semaSNum, holder, mark) : (lockHolderFLD.putIfAbsent(semaSNum, mark) == null)
             if (got) {
                 try {
                     // release only if nothing changed since we started watching (no new acquirer's time)
-                    if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == timeL) {
+                    // checked after taking the marker: any release since the timer started (including the
+                    // previous overrider's, which bumps the counter before dropping its marker) means back off
+                    if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == timeL && lockGenFLD[semaSNum] == seenGen) {
                         if (timeL != null) { lockTimesFLD.remove(semaSNum, timeL) }
+                        bumpLockGen(semaSNum)
                         sema.release()
                         if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
                     }
@@ -3268,6 +3282,7 @@ static void releaseTheLock(String qname, String token) {
     String semaSNum = semaNum.toString()
     if (token && lockHolderFLD.remove(semaSNum, token)) {
         lockTimesFLD.remove(semaSNum)
+        bumpLockGen(semaSNum)
         getSema(semaNum).release()
     }
 }
