@@ -1984,6 +1984,9 @@ Map<String,Integer> deviceCapabilityList(device) {
     // in either list (even both, a conflict) it's a thermostat; only an exact cool/heat-only choice drops a setpoint
     if (isDeviceInInput('tstatCoolList', devid) || isDeviceInInput('tstatHeatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
     String tOnly = tstatOnly(devid)
+    if (!tOnly && isDeviceInInput('tstatCoolList', devid) && isDeviceInInput('tstatHeatList', devid)) {
+        logWarn("${device.displayName} is in both Cool Only and Heat Only thermostat lists; treating it as a normal thermostat. Remove it from one list.")
+    }
     if (tOnly == 'cool') { capItems.remove('ThermostatHeatingSetpoint') }
     if (tOnly == 'heat') { capItems.remove('ThermostatCoolingSetpoint') }
 
@@ -3203,6 +3206,7 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
     Long unownedSince; unownedSince = null
+    String seen; seen = null   // holder|time observed on the previous poll
     while (!sema.tryAcquire()) {
         String holder = lockHolderFLD[semaSNum]
         Long timeL = lockTimesFLD[semaSNum]
@@ -3221,17 +3225,23 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
         //    passes through this state for an instant, so only act once it persists on every poll for 30s.
         //    Taking the marker (putIfAbsent / replace) lets only one waiter force it open; the marker is
         //    always removed in finally.
+        //    The timer restarts whenever holder or time changes, so a live waiter's marker or a new
+        //    acquirer's time (recorded just before its token) never counts as stuck.
+        String cur = "${holder}|${timeL}".toString()
         if (owned || sema.availablePermits() > 0) {
             unownedSince = null
-        } else if (unownedSince == null) {
+            seen = null
+        } else if (unownedSince == null || cur != seen) {
             unownedSince = wnow()
+            seen = cur
         } else if ((wnow() - unownedSince) > 30000L) {
             String mark = "${sLKOVR}${meth} ${Math.random()}".toString()
             Boolean got = holder ? lockHolderFLD.replace(semaSNum, holder, mark) : (lockHolderFLD.putIfAbsent(semaSNum, mark) == null)
             if (got) {
                 try {
-                    if (sema.availablePermits() < 1) {
-                        lockTimesFLD.remove(semaSNum)
+                    // release only if nothing changed since we started watching (no new acquirer's time)
+                    if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == timeL) {
+                        if (timeL != null) { lockTimesFLD.remove(semaSNum, timeL) }
                         sema.release()
                         if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
                     }
@@ -3240,6 +3250,7 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
                 }
             }
             unownedSince = null
+            seen = null
             continue
         }
         if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${holder}" }
