@@ -157,7 +157,7 @@ preferences {
     removeTemp        : [attrs: ['temperature'],  keepIf: ['Thermostat', 'ThermostatOperatingState']],
     removeHumidity    : [attrs: ['humidity'],     keepIf: ['Thermostat', 'ThermostatOperatingState']],
     removeLevel       : [attrs: ['level'],        keepIf: ['Fan', 'FanControl', 'WindowShade', 'Speaker']],
-    removeBattery     : [attrs: ['battery'],      keepIf: []],
+    removeBattery     : [attrs: ['battery'],      keepIf: ['AirQuality']],   // plugin <=3.0.6 AirQuality reads battery unguarded
     removeContact     : [attrs: ['contact'],      keepIf: []],
     removeMotion      : [attrs: ['motion'],       keepIf: []],
     removePresence    : [attrs: ['presence'],     keepIf: []],
