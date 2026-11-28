@@ -155,7 +155,7 @@ preferences {
 // plugin device type reads them (see AccessoryManager.js / src/devices relevantAttributes)
 @Field static final Map<String, Map<String,List<String>>> remAttrFLD = [
     removeTemp        : [attrs: ['temperature'],  keepIf: ['Thermostat', 'ThermostatOperatingState']],
-    removeHumidity    : [attrs: ['humidity'],     keepIf: ['Thermostat', 'ThermostatOperatingState']],
+    removeHumidity    : [attrs: ['humidity'],     keepIf: []],
     removeLevel       : [attrs: ['level'],        keepIf: ['Fan', 'FanControl', 'WindowShade', 'Speaker']],
     removeBattery     : [attrs: ['battery'],      keepIf: []],
     removeContact     : [attrs: ['contact'],      keepIf: []],
@@ -375,6 +375,8 @@ def deviceSelectPage() {
             input 'tstatFanList', 'capability.thermostat', title: inTS("Thermostats + Fan: (${tstatFanList ? tstatFanList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'tstatCoolList', 'capability.thermostat', title: inTS("Cool Only Thermostats: (${tstatCoolList ? tstatCoolList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'tstatHeatList', 'capability.thermostat', title: inTS("Heat Only Thermostats: (${tstatHeatList ? tstatHeatList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
+            List<String> tstatBoth = ((List)settings.tstatCoolList)?.findAll { c -> ((List)settings.tstatHeatList)?.any { h -> gtDevId(h) == gtDevId(c) } }?.collect { (String)it.displayName }
+            if (tstatBoth) { paragraph spanSmBldBr('Conflict: selected as both Cool Only and Heat Only', sCLRRED) + spanSm("These are treated as normal thermostats until removed from one list: ${tstatBoth.join(', ')}", sCLRRED) }
 
             input 'fanList', sCAP_SW, title: inTS("Fans: (${fanList ? fanList.size() : 0} Selected)", 'fan_on'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'fan3SpdList', sCAP_SW, title: inTS("Fans (3 Speeds): (${fan3SpdList ? fan3SpdList.size() : 0} Selected)", 'fan_on'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
@@ -1979,8 +1981,8 @@ Map<String,Integer> deviceCapabilityList(device) {
     if (isDeviceInInput('garageList', devid)) { capItems['GarageDoorControl'] = 1 }
     if (isDeviceInInput('tstatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems?.remove('ThermostatFanMode') }
     if (isDeviceInInput('tstatFanList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
-    if (isDeviceInInput('tstatCoolList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatHeatingSetpoint') }
-    if (isDeviceInInput('tstatHeatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatCoolingSetpoint') }
+    if (tstatOnly(devid) == 'cool') { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatHeatingSetpoint') }
+    if (tstatOnly(devid) == 'heat') { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatCoolingSetpoint') }
 
     if (getBoolSetting('noTempFromContactWater') && capItems['TemperatureMeasurement'] && (capItems['ContactSensor'] || capItems['WaterSensor'])) {
         Boolean remTemp; remTemp = true
@@ -2033,8 +2035,8 @@ Map<String,Integer> deviceCommandList(device) {
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { cmds.remove('doubleTap') }
 
     if (isDeviceInInput('tstatList', devid)) { ['setThermostatFanMode', 'fanAuto', 'fanOn', 'fanCirculate'].each { cmds.remove(it) } }
-    if (isDeviceInInput('tstatCoolList', devid)) { ['setHeatingSetpoint', 'auto', 'heat'].each { cmds.remove(it) } }
-    if (isDeviceInInput('tstatHeatList', devid)) { ['setCoolingSetpoint', 'auto', 'cool'].each { cmds.remove(it) } }
+    if (tstatOnly(devid) == 'cool') { ['setHeatingSetpoint', 'auto', 'heat'].each { cmds.remove(it) } }
+    if (tstatOnly(devid) == 'heat') { ['setCoolingSetpoint', 'auto', 'cool'].each { cmds.remove(it) } }
     if (isDeviceInInput('removeColorControl', devid)) { ['setColor', 'setHue', 'setSaturation'].each { cmds.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { cmds.remove('setColorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['setEffect', 'setNextEffect', 'setPreviousEffect'].each { cmds.remove(it) } }
@@ -2106,8 +2108,8 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     if (!isDeviceInInput('holdableButtonList', devid)) { atts.remove('held') }
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { atts.remove('doubleTapped') }
 
-    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
-    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
+    if (tstatOnly(devid) == 'cool') { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
+    if (tstatOnly(devid) == 'heat') { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
     if (isDeviceInInput('removeColorControl', devid)) { ['RGB', 'color', 'colorName', 'hue', 'saturation'].each { atts.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { atts.remove('colorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['effectName', 'lightEffects'].each { atts.remove(it) } }
@@ -2140,11 +2142,19 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     return atts
 }
 
+// 'cool' / 'heat' when the thermostat is in exactly one of the cool-only / heat-only lists.
+// A device in both lists is a conflict (flagged on the settings page) and is treated as neither.
+private String tstatOnly(String devid) {
+    Boolean c = isDeviceInInput('tstatCoolList', devid) as Boolean
+    Boolean h = isDeviceInInput('tstatHeatList', devid) as Boolean
+    return (c && !h) ? 'cool' : ((h && !c) ? 'heat' : sNULL)
+}
+
 // For cool-only/heat-only thermostats, keep only the device-reported modes that fit (default when none do).
 // Used for both the full device data and live supportedThermostatModes events. Other devices: value unchanged.
 private tstatModesFor(String devid, val) {
-    if (isDeviceInInput('tstatCoolList', devid)) { return filterTstatModes(val, ['cool', 'off'], ['cool', 'off']) }
-    if (isDeviceInInput('tstatHeatList', devid)) { return filterTstatModes(val, ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
+    if (tstatOnly(devid) == 'cool') { return filterTstatModes(val, ['cool', 'off'], ['cool', 'off']) }
+    if (tstatOnly(devid) == 'heat') { return filterTstatModes(val, ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
     return val
 }
 
@@ -3185,7 +3195,7 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
-    Long waitStart = wnow()
+    Long unownedSince; unownedSince = null
     while (!sema.tryAcquire()) {
         String holder = lockHolderFLD[semaSNum]
         Long timeL = lockTimesFLD[semaSNum]
@@ -3197,9 +3207,15 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
             }
             continue
         }
-        // Fallback: semaphore taken but no holder/time ever recorded (holder died right after acquiring).
-        // putIfAbsent of a marker lets only one waiter force it open.
-        if (!holder && timeL == null && (wnow() - waitStart) > 30000L) {
+        // Fallback: semaphore taken but no holder/time recorded (holder died right after acquiring).
+        // Only fire once it has looked unowned on every poll for 30s: a normal release or acquire
+        // passes through the unowned state for an instant, never that long. putIfAbsent of a
+        // marker lets only one waiter force it open.
+        if (holder || timeL != null || sema.availablePermits() > 0) {
+            unownedSince = null
+        } else if (unownedSince == null) {
+            unownedSince = wnow()
+        } else if ((wnow() - unownedSince) > 30000L) {
             String mark = "override ${meth} ${Math.random()}".toString()
             if (lockHolderFLD.putIfAbsent(semaSNum, mark) == null) {
                 if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == null) {
@@ -3208,7 +3224,7 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
                 }
                 lockHolderFLD.remove(semaSNum, mark)
             }
-            waitStart = wnow()
+            unownedSince = null
             continue
         }
         if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${holder}" }
