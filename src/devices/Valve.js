@@ -68,12 +68,8 @@ export class Valve {
 
     switch (attribute) {
       case "valve":
-        svc
-          .getCharacteristic(this.Characteristic.InUse)
-          .updateValue(this._getInUseState(value));
-        svc
-          .getCharacteristic(this.Characteristic.Active)
-          .updateValue(this._getActiveState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.InUse, this._getInUseState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Active, this._getActiveState(value));
         break;
       default:
         this.logManager.logWarn(

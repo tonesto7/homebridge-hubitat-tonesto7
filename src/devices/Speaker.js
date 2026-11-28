@@ -103,14 +103,10 @@ export class Speaker {
     switch (attribute) {
       case "volume":
       case "level":
-        svc
-          .getCharacteristic(this.Characteristic.Volume)
-          .updateValue(this._getVolume(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Volume, this._getVolume(value));
         break;
       case "mute":
-        svc
-          .getCharacteristic(this.Characteristic.Mute)
-          .updateValue(this._getMuteState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Mute, this._getMuteState(value));
         break;
       default:
         this.logManager.logWarn(

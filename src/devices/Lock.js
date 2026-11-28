@@ -82,9 +82,7 @@ export class Lock {
 
     switch (attribute) {
       case "lock":
-        svc
-          .getCharacteristic(this.Characteristic.LockCurrentState)
-          .updateValue(this._getLockCurrentState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.LockCurrentState, this._getLockCurrentState(value));
         break;
       default:
         this.logManager.logWarn(

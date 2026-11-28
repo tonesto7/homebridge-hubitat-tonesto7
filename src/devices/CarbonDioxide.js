@@ -45,7 +45,7 @@ export class CarbonDioxide {
       this.Characteristic.CarbonDioxideLevel,
       {
         getHandler: () =>
-          this._getCo2Level(devData.attributes.carbonDioxideMeasurement),
+          this._getCo2Level(devData.attributes.carbonDioxide),
       },
     );
   }
@@ -107,20 +107,14 @@ export class CarbonDioxide {
     );
     if (!svc) return;
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(this._getActiveState(accessory.context.deviceData.status));
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, this._getActiveState(accessory.context.deviceData.status));
 
     switch (attribute) {
       case "carbonDioxide":
-        svc
-          .getCharacteristic(this.Characteristic.CarbonDioxideLevel)
-          .updateValue(this._getCo2Level(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CarbonDioxideLevel, this._getCo2Level(value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getTamperedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getTamperedState(value));
         break;
       default:
         this.logManager.logWarn(

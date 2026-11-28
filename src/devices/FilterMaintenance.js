@@ -71,9 +71,7 @@ export class FilterMaintenance {
 
     switch (attribute) {
       case "filterStatus":
-        svc
-          .getCharacteristic(this.Characteristic.FilterChangeIndication)
-          .updateValue(this._getFilterChangeIndication(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.FilterChangeIndication, this._getFilterChangeIndication(value));
         break;
       default:
         this.logManager.logWarn(

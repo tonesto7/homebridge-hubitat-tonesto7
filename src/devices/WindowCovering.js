@@ -117,15 +117,11 @@ export class WindowCovering {
 
     switch (attribute) {
       case "windowShade":
-        svc
-          .getCharacteristic(this.Characteristic.PositionState)
-          .updateValue(this._getPositionState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.PositionState, this._getPositionState(value));
         break;
       case "position":
       case "level":
-        svc
-          .getCharacteristic(this.Characteristic.CurrentPosition)
-          .updateValue(this._getCurrentPosition(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CurrentPosition, this._getCurrentPosition(value));
         break;
       default:
         this.logManager.logWarn(

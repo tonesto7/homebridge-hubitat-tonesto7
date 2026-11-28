@@ -82,20 +82,14 @@ export class ContactSensor {
     );
     if (!svc) return;
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(this._getActiveState(accessory.context.deviceData.status));
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, this._getActiveState(accessory.context.deviceData.status));
 
     switch (attribute) {
       case "contact":
-        svc
-          .getCharacteristic(this.Characteristic.ContactSensorState)
-          .updateValue(this._getContactState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.ContactSensorState, this._getContactState(value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getTamperedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getTamperedState(value));
         break;
       default:
         this.logManager.logWarn(

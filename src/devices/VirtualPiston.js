@@ -52,7 +52,7 @@ export class VirtualPiston {
 
     switch (attribute) {
       case "switch":
-        // svc.getCharacteristic(this.Characteristic.On).updateValue(value === "on");
+        // accessory.updateCharacteristicIfPresent(svc, this.Characteristic.On, value === "on");
         break;
       default:
         this.logManager.logWarn(

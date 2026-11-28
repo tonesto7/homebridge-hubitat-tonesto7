@@ -58,7 +58,9 @@ export class AirQuality {
       svc,
       this.Characteristic.StatusLowBattery,
       {
+        preReqChk: () => accessory.hasCapability("Battery"),
         getHandler: () => this._getStatusLowBattery(devData.attributes.battery),
+        removeIfMissingPreReq: true,
       },
     );
   }
@@ -128,30 +130,28 @@ export class AirQuality {
     );
     if (!svc) return;
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(this._getStatusActive(accessory.context.deviceData.status));
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, this._getStatusActive(accessory.context.deviceData.status));
 
     switch (attribute) {
       case "airQualityIndex":
-        svc
-          .getCharacteristic(this.Characteristic.AirQuality)
-          .updateValue(this._getAirQualityState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.AirQuality, this._getAirQualityState(value));
         break;
       case "battery":
-        svc
-          .getCharacteristic(this.Characteristic.StatusLowBattery)
-          .updateValue(this._getStatusLowBattery(value));
+        // getCharacteristic() would re-add a StatusLowBattery removed because Battery was filtered out
+        if (svc.testCharacteristic(this.Characteristic.StatusLowBattery)) {
+          accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusLowBattery, this._getStatusLowBattery(value));
+        }
         break;
       case "pm25":
-        svc
-          .getCharacteristic(this.Characteristic.PM2_5Density)
-          .updateValue(this._getPM25Density(value));
+        // only update characteristics configure() kept; getCharacteristic() would re-add removed ones
+        if (svc.testCharacteristic(this.Characteristic.PM2_5Density)) {
+          accessory.updateCharacteristicIfPresent(svc, this.Characteristic.PM2_5Density, this._getPM25Density(value));
+        }
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getStatusTampered(value));
+        if (svc.testCharacteristic(this.Characteristic.StatusTampered)) {
+          accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getStatusTampered(value));
+        }
         break;
       default:
         this.logManager.logWarn(

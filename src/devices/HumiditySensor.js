@@ -88,22 +88,16 @@ export class HumiditySensor {
     );
     if (!svc) return;
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, 
         this._getStatusActiveState(accessory.context.deviceData.status),
       );
 
     switch (attribute) {
       case "humidity":
-        svc
-          .getCharacteristic(this.Characteristic.CurrentRelativeHumidity)
-          .updateValue(this._getCurrentHumidity(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CurrentRelativeHumidity, this._getCurrentHumidity(value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getTamperedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getTamperedState(value));
         break;
       default:
         this.logManager.logWarn(

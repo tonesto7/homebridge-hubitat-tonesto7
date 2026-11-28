@@ -85,20 +85,14 @@ export class AccelerationSensor {
       return;
     }
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(this._getStatusActive(accessory.context.deviceData.status));
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, this._getStatusActive(accessory.context.deviceData.status));
 
     switch (attribute) {
       case "acceleration":
-        svc
-          .getCharacteristic(this.Characteristic.MotionDetected)
-          .updateValue(this._getMotionDetected(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.MotionDetected, this._getMotionDetected(value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getStatusTampered(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getStatusTampered(value));
         break;
 
       default:

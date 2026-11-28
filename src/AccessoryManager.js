@@ -355,12 +355,27 @@ export class AccessoryManager {
         };
 
         // Characteristic management
+        // HAP's service.removeCharacteristic() needs the characteristic instance, not its class
+        accessory.removeCharacteristicIfPresent = (service, characteristicType) => {
+            if (service.testCharacteristic(characteristicType)) {
+                service.removeCharacteristic(service.getCharacteristic(characteristicType));
+            }
+        };
+
+        // Update only characteristics that configure() kept: service.getCharacteristic() would silently
+        // re-add a removed/unconfigured one (with no handlers)
+        accessory.updateCharacteristicIfPresent = (service, characteristicType, value) => {
+            if (service.testCharacteristic(characteristicType)) {
+                service.getCharacteristic(characteristicType).updateValue(value);
+            }
+        };
+
         accessory.getOrAddCharacteristic = (service, characteristicType, options = {}) => {
             const { preReqChk = null, getHandler = null, setHandler = null, props = {}, eventOnly = false, value = null, removeIfMissingPreReq = false } = options;
 
             if (preReqChk && !preReqChk()) {
                 if (removeIfMissingPreReq) {
-                    service.removeCharacteristic(characteristicType);
+                    accessory.removeCharacteristicIfPresent(service, characteristicType);
                 }
                 return null;
             }
