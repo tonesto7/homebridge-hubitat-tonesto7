@@ -155,7 +155,7 @@ preferences {
 // plugin device type reads them (see AccessoryManager.js / src/devices relevantAttributes)
 @Field static final Map<String, Map<String,List<String>>> remAttrFLD = [
     removeTemp        : [attrs: ['temperature'],  keepIf: ['Thermostat', 'ThermostatOperatingState']],
-    removeHumidity    : [attrs: ['humidity'],     keepIf: []],
+    removeHumidity    : [attrs: ['humidity'],     keepIf: ['Thermostat', 'ThermostatOperatingState']],
     removeLevel       : [attrs: ['level'],        keepIf: ['Fan', 'FanControl', 'WindowShade', 'Speaker']],
     removeBattery     : [attrs: ['battery'],      keepIf: []],
     removeContact     : [attrs: ['contact'],      keepIf: []],
@@ -1981,8 +1981,11 @@ Map<String,Integer> deviceCapabilityList(device) {
     if (isDeviceInInput('garageList', devid)) { capItems['GarageDoorControl'] = 1 }
     if (isDeviceInInput('tstatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems?.remove('ThermostatFanMode') }
     if (isDeviceInInput('tstatFanList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
-    if (tstatOnly(devid) == 'cool') { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatHeatingSetpoint') }
-    if (tstatOnly(devid) == 'heat') { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatCoolingSetpoint') }
+    // in either list (even both, a conflict) it's a thermostat; only an exact cool/heat-only choice drops a setpoint
+    if (isDeviceInInput('tstatCoolList', devid) || isDeviceInInput('tstatHeatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
+    String tOnly = tstatOnly(devid)
+    if (tOnly == 'cool') { capItems.remove('ThermostatHeatingSetpoint') }
+    if (tOnly == 'heat') { capItems.remove('ThermostatCoolingSetpoint') }
 
     if (getBoolSetting('noTempFromContactWater') && capItems['TemperatureMeasurement'] && (capItems['ContactSensor'] || capItems['WaterSensor'])) {
         Boolean remTemp; remTemp = true
@@ -2035,8 +2038,9 @@ Map<String,Integer> deviceCommandList(device) {
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { cmds.remove('doubleTap') }
 
     if (isDeviceInInput('tstatList', devid)) { ['setThermostatFanMode', 'fanAuto', 'fanOn', 'fanCirculate'].each { cmds.remove(it) } }
-    if (tstatOnly(devid) == 'cool') { ['setHeatingSetpoint', 'auto', 'heat'].each { cmds.remove(it) } }
-    if (tstatOnly(devid) == 'heat') { ['setCoolingSetpoint', 'auto', 'cool'].each { cmds.remove(it) } }
+    String tOnly = tstatOnly(devid)
+    if (tOnly == 'cool') { ['setHeatingSetpoint', 'auto', 'heat'].each { cmds.remove(it) } }
+    if (tOnly == 'heat') { ['setCoolingSetpoint', 'auto', 'cool'].each { cmds.remove(it) } }
     if (isDeviceInInput('removeColorControl', devid)) { ['setColor', 'setHue', 'setSaturation'].each { cmds.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { cmds.remove('setColorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['setEffect', 'setNextEffect', 'setPreviousEffect'].each { cmds.remove(it) } }
@@ -2108,8 +2112,9 @@ Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     if (!isDeviceInInput('holdableButtonList', devid)) { atts.remove('held') }
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { atts.remove('doubleTapped') }
 
-    if (tstatOnly(devid) == 'cool') { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
-    if (tstatOnly(devid) == 'heat') { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(devid, atts['supportedThermostatModes']) }
+    String tOnly = tstatOnly(devid)
+    if (tOnly == 'cool') { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(tOnly, atts['supportedThermostatModes']) }
+    if (tOnly == 'heat') { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(tOnly, atts['supportedThermostatModes']) }
     if (isDeviceInInput('removeColorControl', devid)) { ['RGB', 'color', 'colorName', 'hue', 'saturation'].each { atts.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { atts.remove('colorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['effectName', 'lightEffects'].each { atts.remove(it) } }
@@ -2152,9 +2157,10 @@ private String tstatOnly(String devid) {
 
 // For cool-only/heat-only thermostats, keep only the device-reported modes that fit (default when none do).
 // Used for both the full device data and live supportedThermostatModes events. Other devices: value unchanged.
-private tstatModesFor(String devid, val) {
-    if (tstatOnly(devid) == 'cool') { return filterTstatModes(val, ['cool', 'off'], ['cool', 'off']) }
-    if (tstatOnly(devid) == 'heat') { return filterTstatModes(val, ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
+// tOnly: result of tstatOnly(devid)
+private static tstatModesFor(String tOnly, val) {
+    if (tOnly == 'cool') { return filterTstatModes(val, ['cool', 'off'], ['cool', 'off']) }
+    if (tOnly == 'heat') { return filterTstatModes(val, ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
     return val
 }
 
@@ -2403,7 +2409,7 @@ def changeHandler(evt) {
             sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: 'button', evtValue: attr, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: evtData])
             break
         case 'supportedThermostatModes':
-            if (deviceid) { value = tstatModesFor(deviceid, value) }
+            if (deviceid) { value = tstatModesFor(tstatOnly(deviceid), value) }
             sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: attr, evtValue: value, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: null])
             break
         default:
@@ -3185,6 +3191,7 @@ static Semaphore getSema(Integer snum) {
 
 @Field static final Map<String,Long> lockTimesFLD = new ConcurrentHashMap<String,Long>()
 @Field static final Map<String,String> lockHolderFLD = new ConcurrentHashMap<String,String>()
+@Field static final String sLKOVR = 'override '
 
 // Each acquire gets a unique token stored in lockHolderFLD; only the current token holder can release.
 // A waiter may force-release a holder stuck > 30s (timed from that holder's acquire); remove(key, token)
@@ -3199,7 +3206,9 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     while (!sema.tryAcquire()) {
         String holder = lockHolderFLD[semaSNum]
         Long timeL = lockTimesFLD[semaSNum]
-        if (holder && timeL != null && (wnow() - timeL) > 30000L) {
+        Boolean owned = holder && !holder.startsWith(sLKOVR)   // an override marker is not an owner
+        // 1. A recorded holder stuck > 30s since its acquire: take its token away atomically.
+        if (owned && timeL != null && (wnow() - timeL) > 30000L) {
             if (lockHolderFLD.remove(semaSNum, holder)) {
                 lockTimesFLD.remove(semaSNum)
                 sema.release()
@@ -3207,22 +3216,28 @@ String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
             }
             continue
         }
-        // Fallback: semaphore taken but no holder/time recorded (holder died right after acquiring).
-        // Only fire once it has looked unowned on every poll for 30s: a normal release or acquire
-        // passes through the unowned state for an instant, never that long. putIfAbsent of a
-        // marker lets only one waiter force it open.
-        if (holder || timeL != null || sema.availablePermits() > 0) {
+        // 2. Semaphore taken with no real holder: a holder died before recording its token or mid-release
+        //    (time may or may not be set), or a waiter died holding an override marker. Normal acquire/release
+        //    passes through this state for an instant, so only act once it persists on every poll for 30s.
+        //    Taking the marker (putIfAbsent / replace) lets only one waiter force it open; the marker is
+        //    always removed in finally.
+        if (owned || sema.availablePermits() > 0) {
             unownedSince = null
         } else if (unownedSince == null) {
             unownedSince = wnow()
         } else if ((wnow() - unownedSince) > 30000L) {
-            String mark = "override ${meth} ${Math.random()}".toString()
-            if (lockHolderFLD.putIfAbsent(semaSNum, mark) == null) {
-                if (sema.availablePermits() < 1 && lockTimesFLD[semaSNum] == null) {
-                    sema.release()
-                    if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
+            String mark = "${sLKOVR}${meth} ${Math.random()}".toString()
+            Boolean got = holder ? lockHolderFLD.replace(semaSNum, holder, mark) : (lockHolderFLD.putIfAbsent(semaSNum, mark) == null)
+            if (got) {
+                try {
+                    if (sema.availablePermits() < 1) {
+                        lockTimesFLD.remove(semaSNum)
+                        sema.release()
+                        if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
+                    }
+                } finally {
+                    lockHolderFLD.remove(semaSNum, mark)
                 }
-                lockHolderFLD.remove(semaSNum, mark)
             }
             unownedSince = null
             continue
