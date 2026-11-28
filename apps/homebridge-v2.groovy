@@ -196,7 +196,7 @@ def mainPage() {
     if (getBoolSetting('enableWebCoRE') && !webCoREFLD) { webCoRE_init() }
     // return dynamicPage(name: 'mainPage', nextPage: (isInst ? 'confirmPage' : sBLANK), install: !isInst, uninstall: true) {
     return dynamicPage(name: 'mainPage', nextPage: sBLANK, install: true, uninstall: true) {
-        //appCssOverrideUI()
+        appCssOverrideUI()
         appInfoSect()
         // section("restart plugin") {
         //     input name: 'restartPluginButton', type: 'button', title: 'Restart Homebridge Plugin'
@@ -2074,13 +2074,14 @@ private static Map<String,Object> parseCustomFilterStr(String text) {
 }
 
 
-Map<String,Object> deviceAttributeList(device) {
+Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     String devid = gtDevId(device)
     if (!device || !devid) { return [:] }
 
     // Start with all attributes that are in the allowedListFLD
     Map<String,Object> atts = ((List)device.getSupportedAttributes())?.findAll { (String)it.name in allowedListFLD.attributes }?.collectEntries { attribute ->
         String attr = (String) attribute.name
+        if (!withValues) { return [(attr): null] }
         try {
             [(attr): device.currentValue(attr)]
         } catch (ignored) {
@@ -2093,8 +2094,8 @@ Map<String,Object> deviceAttributeList(device) {
     if (!isDeviceInInput('holdableButtonList', devid)) { atts.remove('held') }
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { atts.remove('doubleTapped') }
 
-    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = atts['supportedThermostatModes'] ?: ['cool', 'off'] }
-    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = atts['supportedThermostatModes'] ?: ['heat', 'off'] }
+    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = ['cool', 'off'] }
+    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = ['heat', 'off'] }
     if (isDeviceInInput('removeColorControl', devid)) { ['RGB', 'color', 'colorName', 'hue', 'saturation'].each { atts.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { atts.remove('colorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['effectName', 'lightEffects'].each { atts.remove(it) } }
@@ -2207,7 +2208,8 @@ Boolean isDeviceInInput(String setKey, String devId) {
 void registerChangeHandler(List devices, Boolean showlog=false) {
     devices?.each { device ->
         String devid = gtDevId(device)
-        Map<String,Object> attrMap = deviceAttributeList(device)
+        // names only: skip reading current values, which is slow across many devices
+        Map<String,Object> attrMap = deviceAttributeList(device, false)
         List<String> theAtts = attrMap.collect{ (String)it.key }?.unique()
         //List<String> theAtts = ((List)device.getSupportedAttributes())?.collect { (String)it.name }?.unique()
         if (showlog) { log.debug "atts: ${theAtts}" }
@@ -2222,7 +2224,7 @@ void registerChangeHandler(List devices, Boolean showlog=false) {
                     if (skipAtt) { return }
                 }
 
-                attMapFLD.each { String k, String v -> if (att == k && isDeviceInInput("remove${v}".toString(), devid)) { return } }
+                if (attMapFLD.any { String k, String v -> att == k && isDeviceInInput("remove${v}".toString(), devid) }) { return }
                 if (
                     (att == 'pushed' && !isDeviceInInput('pushableButtonList', devid)) ||
                     (att == 'held' && !isDeviceInInput('holdableButtonList', devid)) ||
