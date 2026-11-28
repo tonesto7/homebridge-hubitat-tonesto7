@@ -81,22 +81,16 @@ export class PresenceSensor {
     );
     if (!svc) return;
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, 
         this._getStatusActiveState(accessory.context.deviceData.status),
       );
 
     switch (attribute) {
       case "presence":
-        svc
-          .getCharacteristic(this.Characteristic.OccupancyDetected)
-          .updateValue(this._getPresenceState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.OccupancyDetected, this._getPresenceState(value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getTamperedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getTamperedState(value));
         break;
       default:
         this.logManager.logWarn(

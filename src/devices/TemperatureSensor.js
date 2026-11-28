@@ -151,14 +151,10 @@ export class TemperatureSensor {
 
     switch (attribute) {
       case "temperature":
-        svc
-          .getCharacteristic(this.Characteristic.CurrentTemperature)
-          .updateValue(this._getCurrentTemperature(accessory, value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CurrentTemperature, this._getCurrentTemperature(accessory, value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getTamperedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getTamperedState(value));
         break;
       default:
         this.logManager.logWarn(

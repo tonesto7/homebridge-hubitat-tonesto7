@@ -94,9 +94,7 @@ export class GarageDoor {
 
     switch (attribute) {
       case "door":
-        svc
-          .getCharacteristic(this.Characteristic.CurrentDoorState)
-          .updateValue(this._getCurrentDoorState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CurrentDoorState, this._getCurrentDoorState(value));
         break;
       default:
         this.logManager.logWarn(

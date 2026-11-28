@@ -48,9 +48,7 @@ export class PowerMeter {
 
     switch (attribute) {
       case "power":
-        svc
-          .getCharacteristic(this.CommunityTypes.Watts)
-          .updateValue(this._getPowerValue(value));
+        accessory.updateCharacteristicIfPresent(svc, this.CommunityTypes.Watts, this._getPowerValue(value));
         break;
       default:
         this.logManager.logWarn(

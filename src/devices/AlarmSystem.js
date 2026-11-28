@@ -118,9 +118,7 @@ export class AlarmSystem {
 
     switch (attribute) {
       case "alarmSystemStatus":
-        svc
-          .getCharacteristic(this.Characteristic.SecuritySystemCurrentState)
-          .updateValue(this._getSecuritySystemCurrentState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.SecuritySystemCurrentState, this._getSecuritySystemCurrentState(value));
         break;
       default:
         this.logManager.logWarn(

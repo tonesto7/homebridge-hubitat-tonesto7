@@ -163,18 +163,18 @@ export class Fan {
 
         switch (attribute) {
             case "switch":
-                svc.getCharacteristic(this.Characteristic.Active).updateValue(this._getActiveState(value));
-                svc.getCharacteristic(this.Characteristic.CurrentFanState).updateValue(this._getCurrentFanState(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Active, this._getActiveState(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CurrentFanState, this._getCurrentFanState(value));
                 break;
             case "speed":
                 {
                     // const supportedSpeeds = this._getSupportedSpeeds(accessory);
-                    // svc.getCharacteristic(this.Characteristic.RotationSpeed).updateValue(this._speedToRotationSpeed(value, supportedSpeeds));
+                    // accessory.updateCharacteristicIfPresent(svc, this.Characteristic.RotationSpeed, this._speedToRotationSpeed(value, supportedSpeeds));
                     // break;
                 }
                 break;
             case "level":
-                svc.getCharacteristic(this.Characteristic.RotationSpeed).updateValue(this._getLevelValue(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.RotationSpeed, this._getLevelValue(value));
                 break;
             case "supportedFanSpeeds":
                 if (accessory.hasAttribute("speed") && accessory.hasCommand("setSpeed")) {

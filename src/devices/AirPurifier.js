@@ -123,14 +123,10 @@ export class AirPurifier {
 
     switch (attribute) {
       case "switch":
-        svc
-          .getCharacteristic(this.Characteristic.Active)
-          .updateValue(this._getActiveState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Active, this._getActiveState(value));
         break;
       case "fanMode":
-        svc
-          .getCharacteristic(this.CommunityTypes.FanOscillationMode)
-          .updateValue(this._getFanOscillationMode(value));
+        accessory.updateCharacteristicIfPresent(svc, this.CommunityTypes.FanOscillationMode, this._getFanOscillationMode(value));
         break;
     }
   }

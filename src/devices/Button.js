@@ -95,7 +95,7 @@ export class Button {
                     default:
                         return;
                 }
-                svc.getCharacteristic(this.Characteristic.ProgrammableSwitchEvent).updateValue(eventValue);
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.ProgrammableSwitchEvent, eventValue);
                 break;
             }
             case "numberOfButtons": {

@@ -98,14 +98,10 @@ export class Battery {
 
     switch (attribute) {
       case "battery":
-        svc
-          .getCharacteristic(this.Characteristic.BatteryLevel)
-          .updateValue(this._getBatteryLevel(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.BatteryLevel, this._getBatteryLevel(value));
         break;
       case "powerSource":
-        svc
-          .getCharacteristic(this.Characteristic.ChargingState)
-          .updateValue(this._getChargingState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.ChargingState, this._getChargingState(value));
         break;
       default:
         this.logManager.logWarn(

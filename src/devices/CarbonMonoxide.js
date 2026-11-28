@@ -86,20 +86,14 @@ export class CarbonMonoxide {
     );
     if (!svc) return;
 
-    svc
-      .getCharacteristic(this.Characteristic.StatusActive)
-      .updateValue(this._getActiveState(accessory.context.deviceData.status));
+    accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusActive, this._getActiveState(accessory.context.deviceData.status));
 
     switch (attribute) {
       case "carbonMonoxide":
-        svc
-          .getCharacteristic(this.Characteristic.CarbonMonoxideDetected)
-          .updateValue(this._getCoDetectedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.CarbonMonoxideDetected, this._getCoDetectedState(value));
         break;
       case "tamper":
-        svc
-          .getCharacteristic(this.Characteristic.StatusTampered)
-          .updateValue(this._getTamperedState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.StatusTampered, this._getTamperedState(value));
         break;
       default:
         this.logManager.logWarn(

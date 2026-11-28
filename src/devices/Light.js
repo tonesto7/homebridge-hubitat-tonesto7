@@ -1,4 +1,9 @@
 // devices/Light.js
+// Adaptive Lighting controllers already passed to accessory.configureController(). Tracked on the plugin side
+// so it doesn't depend on Homebridge/HAP private fields; configuring the same controller twice makes HAP throw
+// "A Controller with the type/id ... was already added", which aborted the whole device refresh.
+const configuredALControllers = new WeakSet();
+
 export class Light {
     constructor(platform) {
         this.logManager = platform.logManager;
@@ -101,21 +106,37 @@ export class Light {
                 }
             }
 
-            // Configure the controller if it's not already configured
-            // This ensures proper restoration of adaptive lighting state after reboots
+            // Configure the controller once (restores adaptive lighting state after reboots)
             if (accessory.adaptiveLightingController) {
-                const controllerId = accessory.adaptiveLightingController.controllerId();
-                if (!accessory.controllers || !accessory.controllers[controllerId]) {
-                    accessory.configureController(accessory.adaptiveLightingController);
-                }
+                this._configureALControllerOnce(accessory);
             }
         } else if (!canUseAL && this._getAdaptiveLightingController(accessory)) {
             this._removeAdaptiveLightingController(accessory);
         }
     };
 
+    _configureALControllerOnce = (accessory) => {
+        const controller = accessory.adaptiveLightingController;
+        if (configuredALControllers.has(controller)) return;
+        try {
+            accessory.configureController(controller);
+            configuredALControllers.add(controller);
+        } catch (err) {
+            if (!/already added/i.test(err?.message || "")) throw err;
+            // HAP already has a controller with this id. If it's a different instance (only reachable via a
+            // private field), adopt the registered one so later removeController() gets the right instance.
+            const registered = accessory._associatedHAPAccessory?.controllers?.[controller.controllerId()]?.controller;
+            if (registered && registered !== controller) {
+                this.logManager.logWarn(`${accessory.displayName} | Adaptive Lighting controller already registered; using the existing one`);
+                accessory.adaptiveLightingController = registered;
+            }
+            configuredALControllers.add(accessory.adaptiveLightingController);
+        }
+    };
+
     _removeAdaptiveLightingController = (accessory) => {
         if (accessory.adaptiveLightingController) {
+            configuredALControllers.delete(accessory.adaptiveLightingController);
             this.logManager.logInfo(`Adaptive Lighting Not Supported | Removing Adaptive Lighting Controller from ${accessory.displayName}!!!`);
             accessory.removeController(accessory.adaptiveLightingController);
             delete accessory["adaptiveLightingController"];
@@ -314,22 +335,22 @@ export class Light {
 
         switch (attribute) {
             case "switch":
-                svc.getCharacteristic(this.Characteristic.On).updateValue(this._getOnState(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.On, this._getOnState(value));
                 break;
             case "level":
-                svc.getCharacteristic(this.Characteristic.Brightness).updateValue(this._transformBrightnessFromDevice(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Brightness, this._transformBrightnessFromDevice(value));
                 break;
             case "hue":
-                svc.getCharacteristic(this.Characteristic.Hue).updateValue(this._transformHueFromDevice(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Hue, this._transformHueFromDevice(value));
                 break;
             case "saturation":
-                svc.getCharacteristic(this.Characteristic.Saturation).updateValue(value);
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Saturation, value);
                 break;
             case "colorTemperature":
-                svc.getCharacteristic(this.Characteristic.ColorTemperature).updateValue(this._kelvinToMired(value));
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.ColorTemperature, this._kelvinToMired(value));
                 break;
             case "color":
-                svc.getCharacteristic(this.Characteristic.Color).updateValue(value);
+                accessory.updateCharacteristicIfPresent(svc, this.Characteristic.Color, value);
                 break;
             case "effectName":
                 this._updateEffects(accessory, svc);

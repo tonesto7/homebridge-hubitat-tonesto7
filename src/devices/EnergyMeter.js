@@ -49,9 +49,7 @@ export class EnergyMeter {
     if (!svc) return;
     switch (attribute) {
       case "energy":
-        svc
-          .getCharacteristic(this.CommunityTypes.KilowattHours)
-          .updateValue(this._getEnergyValue(value));
+        accessory.updateCharacteristicIfPresent(svc, this.CommunityTypes.KilowattHours, this._getEnergyValue(value));
         break;
       default:
         this.logManager.logWarn(

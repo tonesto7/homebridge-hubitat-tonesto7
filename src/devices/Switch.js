@@ -50,9 +50,7 @@ export class Switch {
 
     switch (attribute) {
       case "switch":
-        svc
-          .getCharacteristic(this.Characteristic.On)
-          .updateValue(this._getOnState(value));
+        accessory.updateCharacteristicIfPresent(svc, this.Characteristic.On, this._getOnState(value));
         break;
       default:
         this.logManager.logWarn(
