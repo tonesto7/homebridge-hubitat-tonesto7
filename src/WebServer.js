@@ -109,13 +109,8 @@ export class WebServer {
     configureMiddleware() {
         webApp.use(bodyParser.urlencoded({ extended: false }));
         webApp.use(bodyParser.json());
-
-        // Add CORS headers
-        webApp.use((req, res, next) => {
-            res.header("Access-Control-Allow-Origin", "*");
-            res.header("Access-Control-Allow-Headers", "Origin, X-Requested-With, Content-Type, Accept");
-            next();
-        });
+        // No CORS headers: the Hubitat app calls server-to-server and the metrics dashboard is same-origin.
+        // A wildcard Access-Control-Allow-Origin let any web page read these responses from a LAN browser.
     }
 
     setupRoutes() {
@@ -179,7 +174,7 @@ export class WebServer {
                             platform_name: platformName,
                             platform_desc: platformDesc,
                             version: this.versionManager.getVersion(),
-                            config: this.configManager.getConfig(),
+                            config: this.getPublicConfig(),
                             memory: metrics.memory,
                             uptime: metrics.uptime.formatted,
                         },
@@ -380,6 +375,20 @@ export class WebServer {
         }
 
         this.isProcessingQueue = false;
+    }
+
+    /**
+     * Plugin config without the access token or hub app URLs, for unauthenticated routes
+     * @returns {Object} Copy of the config that is safe to return
+     */
+    getPublicConfig() {
+        const config = JSON.parse(JSON.stringify(this.configManager.getConfig())); // deep copy (getConfig() is shallow)
+        if (config.client) {
+            delete config.client.access_token;
+            delete config.client.app_url_local;
+            delete config.client.app_url_cloud;
+        }
+        return config;
     }
 
     isValidRequestor(access_token, app_id, src) {

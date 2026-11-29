@@ -179,6 +179,10 @@ export class MetricsManager {
         this.deviceMetrics = new Map(); // deviceId -> metrics
         this.attributeMetrics = new Map(); // attributeName -> count
 
+        // Start of this process. Not part of systemMetrics, which loadMetrics() restores from disk
+        // (its startTime is when the metrics file was first created)
+        this.processStartTime = Date.now();
+
         // System metrics
         this.systemMetrics = {
             totalUpdates: 0,
@@ -745,7 +749,7 @@ export class MetricsManager {
      */
     getAllMetrics() {
         const now = Date.now();
-        const uptime = now - this.systemMetrics.startTime;
+        const uptime = now - this.processStartTime;
         const uptimeSince = now - this.systemMetrics.lastResetTime;
 
         return {
@@ -1120,7 +1124,7 @@ export class MetricsManager {
     endStartupGracePeriod() {
         if (this.isInStartupGrace) {
             this.isInStartupGrace = false;
-            this.startupGracePeriod = Date.now() - this.systemMetrics.startTime; // Calculate actual duration
+            this.startupGracePeriod = Date.now() - this.processStartTime; // Calculate actual duration
             this.logManager.logInfo(`Metrics startup grace period ended after ${Math.round(this.startupGracePeriod / 1000)}s - now tracking all device updates`);
         }
     }
