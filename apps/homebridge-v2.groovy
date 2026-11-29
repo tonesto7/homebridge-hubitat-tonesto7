@@ -39,6 +39,7 @@ preferences {
     page(name: 'startPage')
     page(name: 'mainPage')
     page(name: 'deviceSelectPage')
+    page(name: 'integrationsPage')
     page(name: 'changeLogPage')
     page(name: 'deviceFiltersPage')
     page(name: 'deviceFiltersActionPage')
@@ -206,6 +207,8 @@ def mainPage() {
     fillListVars()
     Boolean isInst = ((Boolean)state.isInstalled == true)
     if (getBoolSetting('enableWebCoRE') && !webCoREFLD) { webCoRE_init() }
+    // HSM control defaults on; its input moved to integrationsPage, which a new install may never open
+    if (settings.addSecurityDevice == null) { settingUpdate('addSecurityDevice', sTRUE, sBOOL) }
     // return dynamicPage(name: 'mainPage', nextPage: (isInst ? 'confirmPage' : sBLANK), install: !isInst, uninstall: true) {
     return dynamicPage(name: 'mainPage', nextPage: sBLANK, install: true, uninstall: true) {
         appCssOverrideUI()
@@ -220,6 +223,10 @@ def mainPage() {
         section(sectHead('Device Management')) {
             String deviceDesc = getSelectedDeviceDescs()
             href 'deviceSelectPage', title: inTS('Device Selection', 'devices2'), required: false, description: (deviceDesc ? spanSm(deviceDesc, sCLR4D9) : inputFooter('Tap to select devices...', sCLRGRY, true))
+        }
+
+        section(sectHead('Integrations')) {
+            href 'integrationsPage', title: inTS('Integrations', 'devices2'), required: false, description: spanSm(getIntegrationsDesc(), sCLR4D9)
         }
 
         inputDupeValidation()
@@ -332,10 +339,6 @@ def pluginConfigPage() {
 def deviceSelectPage() {
     return dynamicPage(name: 'deviceSelectPage', title: sBLANK, install: false, uninstall: false) {
         appCssOverrideUI()
-        section(sectHead('Security Device')) {
-            input 'addSecurityDevice', sBOOL, title: inTS("Allow ${getAlarmSystemName()} Control in HomeKit?", 'alarm_home'), required: false, defaultValue: true, submitOnChange: true
-        }
-
         section(sectHead('Select Devices by Category')) {
             // paragraph spanSmBldBr('Description:', sCLR4D9) +
 
@@ -385,6 +388,17 @@ def deviceSelectPage() {
             input 'fan6SpdList', sCAP_SW, title: inTS("Fans (6 Speeds): (${fan6SpdList ? fan6SpdList.size() : 0} Selected)", 'fan_on'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
         }
 
+        inputDupeValidation()
+    }
+}
+
+def integrationsPage() {
+    return dynamicPage(name: 'integrationsPage', title: sBLANK, install: false, uninstall: false) {
+        appCssOverrideUI()
+        section(sectHead("${getAlarmSystemName()} (Security System)")) {
+            input 'addSecurityDevice', sBOOL, title: inTS("Allow ${getAlarmSystemName()} Control in HomeKit?", 'alarm_home'), required: false, defaultValue: true, submitOnChange: true
+        }
+
         section(sectHead('Create Devices for Modes in HomeKit?')) {
             paragraph spanSmBldBr('What are these for?', sCLRGRY) + spanSm("Creates a virtual device for selected modes in HomeKit.<br> ${sBULLET} The switch will be ON when that mode is active.", sCLRGRY)
             List modes = ((List)location.getModes())?.sort { (String)it?.name }?.collect { [("${it?.id}".toString()): (String)it?.name] }
@@ -399,10 +413,21 @@ def deviceSelectPage() {
                 List<Map> pistons = webCoRE_list()
                 input 'pistonList', sENUM, title: inTS('Create Devices for these Pistons', webCore_icon()), required: false, description: inputFooter(sTTS, sCLRGRY, true), multiple: true, options: pistons, submitOnChange: true
             } else { webCoRE_clear(); unsubscribe(webCoRE_handle());  remTsVal(sLASTWU) }
-            }
-        inputDupeValidation()
         }
     }
+}
+
+private String getIntegrationsDesc() {
+    List<String> items = []
+    if (getBoolSetting('addSecurityDevice')) { items.push(spanSmBld(getAlarmSystemName()) + spanSmBr(' (Enabled)')) }
+    Integer modeCnt = getListSetting('modeList').size()
+    if (modeCnt) { items.push(spanSmBld("Mode Device${modeCnt > 1 ? 's' : sBLANK}") + spanSmBr(" (${modeCnt})")) }
+    if (getBoolSetting('enableWebCoRE')) {
+        Integer pistonCnt = getListSetting('pistonList').size()
+        items.push(spanSmBld("webCoRE Piston Device${pistonCnt == 1 ? sBLANK : 's'}") + spanSmBr(" (${pistonCnt})"))
+    }
+    return items ? items.join(sBLANK) + inputFooter(sTTM) : inputFooter('Tap to configure HSM, Mode and webCoRE devices...', sCLRGRY, true)
+}
 
 def settingsPage() {
     return dynamicPage(name: 'settingsPage', title: sBLANK, install: false, uninstall: false) {
