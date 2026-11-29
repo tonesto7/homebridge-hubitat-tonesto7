@@ -173,7 +173,7 @@ export class WebServer {
                 JSON.stringify(
                     {
                         status: "OK",
-                        homebridge_version: this.homebridge.version,
+                        homebridge_version: this.homebridge.serverVersion,
                         plugin: {
                             name: pluginName,
                             platform_name: platformName,
