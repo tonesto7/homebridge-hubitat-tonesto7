@@ -28,6 +28,7 @@ definition(
     namespace: 'tonesto7',
     author: 'Anthony Santilli',
     description: 'Provides the API interface between Homebridge (HomeKit) and ' + platformFLD,
+    menu: 'Integrations',
     category: 'My Apps',
     iconUrl:   'https://raw.githubusercontent.com/tonesto7/homebridge-hubitat-tonesto7/master/images/hb_tonesto7.png',
     iconX2Url: 'https://raw.githubusercontent.com/tonesto7/homebridge-hubitat-tonesto7/master/images/hb_tonesto7.png',

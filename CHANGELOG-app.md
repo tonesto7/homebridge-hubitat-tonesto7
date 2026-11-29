@@ -1,5 +1,6 @@
 ## _**v3.0.7**_ (11-27-2026)
 
+- [UPDATE] **Apps Menu**: The app is listed under Integrations in the hub's Apps menu
 - [FIX] **Attribute Filtering**: Device events are only subscribed for attributes that are actually sent to the plugin (custom/per-device filters now stop events too)
 - [FIX] **Remove Capability Settings**: "Remove X" settings also stop sending that capability's attributes, unless another remaining capability still needs them (e.g. thermostats keep temperature/humidity; fans, shades and speakers keep level; air quality sensors keep battery)
 - [FIX] **Cool/Heat-Only Thermostats**: Report only the device's modes that fit (cool/off or heat/emergency heat/off), including on live mode updates; case-insensitive
