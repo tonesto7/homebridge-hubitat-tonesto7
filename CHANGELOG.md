@@ -9,6 +9,7 @@
 - [FIX] **Homebridge Version**: Startup log and the status endpoint report the Homebridge release (e.g. 2.5.0) instead of the Homebridge API version (e.g. 2.7)
 - [UPDATE] **Homebridge 2 / Node**: Supported Node versions now match Homebridge 2 (^22.12.0 || ^24 || ^26, plus ^20.18.0 for Homebridge 1.x), so Node 26 no longer triggers an engines warning; Node 18 is no longer listed
 - [UPDATE] **Dev Dependencies**: Develop against Homebridge ^2.5.0 and @homebridge/hap-nodejs (replaces the unmaintained hap-nodejs package)
+- [REMOVED] **Dead Code**: Removed the disabled Air Purifier, Energy Meter and Power Meter device types and the `CommunityTypes` library they relied on (it could not work with any current Homebridge), plus the unused `hap-nodejs-community-types` dependency. No visible change: these device types were never enabled
 
 ## [3.0.6] - 2025-09-17
 

@@ -5,7 +5,6 @@
  */
 
 import { AccelerationSensor } from "./devices/AccelerationSensor.js";
-import { AirPurifier } from "./devices/AirPurifier.js";
 import { AirQuality } from "./devices/AirQuality.js";
 import { AlarmSystem } from "./devices/AlarmSystem.js";
 import { Battery } from "./devices/Battery.js";
@@ -13,7 +12,6 @@ import { Button } from "./devices/Button.js";
 import { CarbonDioxide } from "./devices/CarbonDioxide.js";
 import { CarbonMonoxide } from "./devices/CarbonMonoxide.js";
 import { ContactSensor } from "./devices/ContactSensor.js";
-import { EnergyMeter } from "./devices/EnergyMeter.js";
 import { Fan } from "./devices/Fan.js";
 import { FilterMaintenance } from "./devices/FilterMaintenance.js";
 import { GarageDoor } from "./devices/GarageDoor.js";
@@ -25,7 +23,6 @@ import { Light } from "./devices/Light.js";
 import { Lock } from "./devices/Lock.js";
 import { MotionSensor } from "./devices/MotionSensor.js";
 import { Outlet } from "./devices/Outlet.js";
-import { PowerMeter } from "./devices/PowerMeter.js";
 import { PresenceSensor } from "./devices/PresenceSensor.js";
 import { SmokeDetector } from "./devices/SmokeDetector.js";
 import { Speaker } from "./devices/Speaker.js";
@@ -46,7 +43,6 @@ export class AccessoryManager {
         this.logManager = platform.logManager;
         this.Service = platform.Service;
         this.Characteristic = platform.Characteristic;
-        this.CommunityTypes = platform.CommunityTypes;
         this.config = platform.config;
         this.api = platform.api;
 
@@ -55,7 +51,6 @@ export class AccessoryManager {
         // Initialize device handlers and tests
         this.deviceHandlers = {
             accelerationSensor: new AccelerationSensor(this.platform),
-            airPurifier: new AirPurifier(this.platform),
             airQuality: new AirQuality(this.platform),
             alarmSystem: new AlarmSystem(this.platform),
             button: new Button(this.platform),
@@ -63,7 +58,6 @@ export class AccessoryManager {
             carbonMonoxide: new CarbonMonoxide(this.platform),
             battery: new Battery(this.platform),
             contactSensor: new ContactSensor(this.platform),
-            energyMeter: new EnergyMeter(this.platform),
             fan: new Fan(this.platform),
             filterMaintenance: new FilterMaintenance(this.platform),
             garageDoor: new GarageDoor(this.platform),
@@ -75,7 +69,6 @@ export class AccessoryManager {
             lock: new Lock(this.platform),
             motionSensor: new MotionSensor(this.platform),
             outlet: new Outlet(this.platform),
-            powerMeter: new PowerMeter(this.platform),
             presenceSensor: new PresenceSensor(this.platform),
             smokeDetector: new SmokeDetector(this.platform),
             speaker: new Speaker(this.platform),
@@ -103,11 +96,6 @@ export class AccessoryManager {
             {
                 name: "light",
                 test: (accessory) => accessory.hasCapability("Switch") && (accessory.hasCapability("LightBulb") || accessory.hasCapability("Bulb") || accessory.hasLightLabel() || ["saturation", "hue", "colorTemperature"].some((attr) => accessory.hasAttribute(attr)) || accessory.hasCapability("ColorControl")),
-            },
-            {
-                name: "airPurifier",
-                test: (accessory) => accessory.hasCapability("custom.airPurifierOperationMode"),
-                disable: true,
             },
             {
                 name: "garageDoor",
@@ -209,16 +197,6 @@ export class AccessoryManager {
             {
                 name: "battery",
                 test: (accessory) => accessory.hasCapability("Battery"),
-            },
-            {
-                name: "energyMeter",
-                test: (accessory) => accessory.hasCapability("EnergyMeter"),
-                disable: true,
-            },
-            {
-                name: "powerMeter",
-                test: (accessory) => accessory.hasCapability("PowerMeter"),
-                disable: true,
             },
             {
                 name: "thermostat",
