@@ -76,7 +76,7 @@ export default class HubitatPlatform {
         this.webServer.initializeHealthMonitoring(this.client);
 
         // Log platform info
-        this.logManager.logInfo(`Homebridge Version: ${api.version}`);
+        this.logManager.logInfo(`Homebridge Version: ${api.serverVersion} (API ${api.version})`);
         this.logManager.logInfo(`Plugin Version: ${this.versionManager.getVersion()}`);
 
         // Configuration subscriptions

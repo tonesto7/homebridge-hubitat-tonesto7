@@ -14,21 +14,21 @@
         "portfinder-sync": "^0.0.2"
     },
     "devDependencies": {
+        "@homebridge/hap-nodejs": "^2.3.1",
         "@snyk/protect": "^1.1299.0",
         "@types/node": "^24.3.1",
         "cheerio": "1.1.2",
         "eslint": "^9.35.0",
         "eslint-config-prettier": "^10.1.8",
         "eslint-plugin-prettier": "^5.5.4",
-        "hap-nodejs": "^1.2.0",
-        "homebridge": "^2.0.0-beta.29",
+        "homebridge": "^2.5.0",
         "lint-staged": "^16.1.6",
         "prettier": "^3.6.2"
     },
     "description": "Hubitat plugin for HomeBridge/HomeKit",
     "engines": {
-        "homebridge": "^1.8.5 || ^2.0.0-beta.23",
-        "node": "^18.20.4 || <25.0.0"
+        "homebridge": "^1.8.5 || ^2.0.0",
+        "node": "^20.18.0 || ^22.12.0 || ^24 || ^26"
     },
     "lint-staged": {
         "*.js": [

@@ -51,7 +51,7 @@ npm run freeport
 ## Code Style Requirements
 
 - **Module System**: ES6 modules (type: "module" in package.json)
-- **Node Version**: ^18.20.4 || <25.0.0
+- **Node Version**: ^20.18.0 || ^22.12.0 || ^24 || ^26 (Homebridge ^1.8.5 || ^2.0.0)
 - **Linting**: ESLint with Prettier integration
 - **Style Rules**:
   - Semicolons required

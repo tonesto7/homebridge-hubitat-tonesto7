@@ -6,6 +6,9 @@
 - [FIX] **Removed Characteristics**: Characteristics dropped by a removed capability (e.g. Remove Humidity/Battery, tamper) are now actually removed from cached accessories
 - [FIX] **Attribute Updates**: Updates no longer silently re-add removed or never-configured characteristics (which appeared in HomeKit without handlers)
 - [FIX] **Thermostat**: Cached cooling/heating threshold controls are removed when auto mode isn't supported (e.g. Cool Only / Heat Only)
+- [FIX] **Homebridge Version**: Startup log and the status endpoint report the Homebridge release (e.g. 2.5.0) instead of the Homebridge API version (e.g. 2.7)
+- [UPDATE] **Homebridge 2 / Node**: Supported Node versions now match Homebridge 2 (^22.12.0 || ^24 || ^26, plus ^20.18.0 for Homebridge 1.x), so Node 26 no longer triggers an engines warning; Node 18 is no longer listed
+- [UPDATE] **Dev Dependencies**: Develop against Homebridge ^2.5.0 and @homebridge/hap-nodejs (replaces the unmaintained hap-nodejs package)
 
 ## [3.0.6] - 2025-09-17
 
