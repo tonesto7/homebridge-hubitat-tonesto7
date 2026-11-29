@@ -81,7 +81,6 @@ The codebase uses a manager pattern for separation of concerns:
 
 ### HomeKit Mappings
 - Hubitat capabilities map to HomeKit services/characteristics
-- Custom characteristics use CommunityTypes when needed
 - Adaptive lighting supported for compatible bulbs
 - Device type can be forced via Hubitat app configuration
 

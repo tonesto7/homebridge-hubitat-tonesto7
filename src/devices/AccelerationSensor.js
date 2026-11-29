@@ -4,7 +4,6 @@ export class AccelerationSensor {
     this.logManager = platform.logManager;
     this.Service = platform.Service;
     this.Characteristic = platform.Characteristic;
-    this.CommunityTypes = platform.CommunityTypes;
     this.generateSrvcName = platform.generateSrvcName;
   }
 

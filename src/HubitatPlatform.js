@@ -7,7 +7,6 @@
 import { platformName, platformDesc, pluginName } from "./StaticConst.js";
 import ConfigManager from "./ConfigManager.js";
 import HubitatClient from "./HubitatClient.js";
-import CommunityTypes from "./libs/CommunityTypes.js";
 import { WebServer } from "./WebServer.js";
 import { LogManager } from "./LogManager.js";
 import { VersionManager } from "./VersionManager.js";
@@ -35,7 +34,6 @@ export default class HubitatPlatform {
         this.Service = api.hap.Service;
         this.Characteristic = api.hap.Characteristic;
         this.Categories = api.hap.Categories;
-        this.CommunityTypes = CommunityTypes(this.Service, this.Characteristic);
         this.PlatformAccessory = api.platformAccessory;
         this.uuid = api.hap.uuid;
 
