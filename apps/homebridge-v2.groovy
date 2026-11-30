@@ -3,7 +3,7 @@
  *  Homebridge Hubitat Interface
  *  App footer inspired from Hubitat Package Manager (Thanks @dman2306)
  *
- *  Copyright 2018-2025 Anthony Santilli
+ *  Copyright 2018-2026 Anthony Santilli
  *  Contributions by @nh.schottfam
  */
 
@@ -19,6 +19,7 @@ import groovy.transform.Field
 import groovy.transform.CompileStatic
 
 import java.text.SimpleDateFormat
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 import java.util.zip.GZIPOutputStream
 
@@ -27,6 +28,7 @@ definition(
     namespace: 'tonesto7',
     author: 'Anthony Santilli',
     description: 'Provides the API interface between Homebridge (HomeKit) and ' + platformFLD,
+    menu: 'Integrations',
     category: 'My Apps',
     iconUrl:   'https://raw.githubusercontent.com/tonesto7/homebridge-hubitat-tonesto7/master/images/hb_tonesto7.png',
     iconX2Url: 'https://raw.githubusercontent.com/tonesto7/homebridge-hubitat-tonesto7/master/images/hb_tonesto7.png',
@@ -56,8 +58,8 @@ preferences {
 }
 
 // STATICALLY DEFINED VARIABLES
-@Field static final String appVersionFLD  = '3.0.6'
-//@Field static final String appModifiedFLD = '9-17-2025'
+@Field static final String appVersionFLD  = '3.0.7'
+//@Field static final String appModifiedFLD = '11-27-2026'
 @Field static final String branchFLD      = 'master'
 @Field static final String platformFLD    = 'Hubitat'
 @Field static final String pluginNameFLD  = 'Hubitat-v2'
@@ -129,7 +131,7 @@ preferences {
         'level', 'lightEffects', 'lock', 'motion', 'mute', 'numberOfButtons', 'outlet', 'pm25', 'position', 'power',
         'powerSource', 'presence', 'pushed', 'saturation', 'securityKeypad', 'smoke', 'speed', 'switch', 'supportedFanSpeeds',
         'supportedThermostatModes', 'tamper', 'temperature', 'thermostatFanMode', 'thermostatMode', 'thermostatOperatingState',
-        'thermostatSetPoint', 'valve', 'volume', 'water', 'windowShade',
+        'valve', 'volume', 'water', 'windowShade',
     ],
     capabilities: [
         'AccelerationSensor', 'Actuator', 'AirQuality', 'Alarm', 'AlarmSystemStatus', 'AudioMute', 'Battery', 'Bulb', 'Button',
@@ -150,16 +152,27 @@ preferences {
     ],
 ]
 
-@Field static final Map<String, String> attMapFLD = [
-    'acceleration': 'Acceleration', 'battery': 'Battery', 'contact': 'Contact', 'energy': 'Energy', 'filterStatus': 'FilterStatus',
-    'humidity': 'Humidity', 'illuminance': 'Illuminance', 'level': 'Level', 'lock': 'Lock', 'motion': 'Motion', 'power': 'Power',
-    'presence': 'Presence', 'securityKeypad' : 'SecurityKeypad', 'speed': 'FanSpeed', 'switch': 'Switch', 'tamper': 'Tamper',
-    'temperature': 'Temp', 'valve': 'Valve', 'pushed': 'PushableButton', 'held': 'HoldableButton', 'doubleTapped': 'DoubleTapableButton'
+// remove* setting -> attributes to stop sending, unless the device still has a capability whose
+// plugin device type reads them (see AccessoryManager.js / src/devices relevantAttributes)
+@Field static final Map<String, Map<String,List<String>>> remAttrFLD = [
+    removeTemp        : [attrs: ['temperature'],  keepIf: ['Thermostat', 'ThermostatOperatingState']],
+    removeHumidity    : [attrs: ['humidity'],     keepIf: ['Thermostat', 'ThermostatOperatingState']],
+    removeLevel       : [attrs: ['level'],        keepIf: ['Fan', 'FanControl', 'WindowShade', 'Speaker']],
+    removeBattery     : [attrs: ['battery'],      keepIf: ['AirQuality']],   // plugin <=3.0.6 AirQuality reads battery unguarded
+    removeContact     : [attrs: ['contact'],      keepIf: []],
+    removeMotion      : [attrs: ['motion'],       keepIf: []],
+    removePresence    : [attrs: ['presence'],     keepIf: []],
+    removeIlluminance : [attrs: ['illuminance'],  keepIf: []],
+    removeAcceleration: [attrs: ['acceleration'], keepIf: []],
+    removeWater       : [attrs: ['water'],        keepIf: []],
+    removeTamper      : [attrs: ['tamper'],       keepIf: []],
+    removeLock        : [attrs: ['lock'],         keepIf: []],
+    removeValve       : [attrs: ['valve'],        keepIf: []],
 ]
 
 @Field static final Map<String, String> capFilterFLD = [
     'Acceleration': 'AccelerationSensor', 'Battery': 'Battery', 'Button': 'Button', 'ColorControl': 'ColorControl', 'ColorTemperature': 'ColorTemperature',
-    'Contact': 'ContactSensor', 'Energy': 'EnergyMeter', 'filterStatus': 'Filter Status', 'Humidity': 'RelativeHumidityMeasurement', 'Illuminance': 'IlluminanceMeasurement',
+    'Contact': 'ContactSensor', 'Energy': 'EnergyMeter', 'FilterStatus': 'FilterStatus', 'Humidity': 'RelativeHumidityMeasurement', 'Illuminance': 'IlluminanceMeasurement',
     'Level': 'SwitchLevel', 'Lock': 'Lock', 'Motion': 'MotionSensor', 'Power': 'PowerMeter', 'Presence': 'PresenceSensor', 'SecurityKeypad' : 'SecurityKeypad', 'Switch': 'Switch',
     'Water': 'WaterSensor', 'Thermostat': 'Thermostat', 'ThermostatFanMode': 'ThermostatFanMode', 'ThermostatOperatingState': 'ThermostatOperatingState', 'ThermostatSetpoint': 'ThermostatSetpoint',
     'ThermostatCoolingSetpoint': 'ThermostatCoolingSetpoint', 'ThermostatHeatingSetpoint': 'ThermostatHeatingSetpoint', 'Tamper': 'TamperAlert', 'Temp': 'TemperatureMeasurement', 'Valve': 'Valve',
@@ -363,6 +376,8 @@ def deviceSelectPage() {
             input 'tstatFanList', 'capability.thermostat', title: inTS("Thermostats + Fan: (${tstatFanList ? tstatFanList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'tstatCoolList', 'capability.thermostat', title: inTS("Cool Only Thermostats: (${tstatCoolList ? tstatCoolList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'tstatHeatList', 'capability.thermostat', title: inTS("Heat Only Thermostats: (${tstatHeatList ? tstatHeatList.size() : 0} Selected)", 'thermostat'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
+            List<String> tstatBoth = tstatBothNames()
+            if (tstatBoth) { paragraph spanSmBldBr('Conflict: selected as both Cool Only and Heat Only', sCLRRED) + spanSm("These are treated as normal thermostats until removed from one list: ${tstatBoth.join(', ')}", sCLRRED) }
 
             input 'fanList', sCAP_SW, title: inTS("Fans: (${fanList ? fanList.size() : 0} Selected)", 'fan_on'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
             input 'fan3SpdList', sCAP_SW, title: inTS("Fans (3 Speeds): (${fan3SpdList ? fan3SpdList.size() : 0} Selected)", 'fan_on'), description: inputFooter(sTTS, sCLRGRY, true), multiple: true, submitOnChange: true, required: false
@@ -384,7 +399,7 @@ def deviceSelectPage() {
                 paragraph spanSmBldBr('What are these for?', sCLRGRY) + spanSm("Creates a virtual device for selected pistons in HomeKit.<br> ${sBULLET} These are useful for use in Home Kit scenes", sCLRGRY)
                 List<Map> pistons = webCoRE_list()
                 input 'pistonList', sENUM, title: inTS('Create Devices for these Pistons', webCore_icon()), required: false, description: inputFooter(sTTS, sCLRGRY, true), multiple: true, options: pistons, submitOnChange: true
-            } else { webCoREFLD = [:]; unsubscribe(webCoRE_handle());  remTsVal(sLASTWU) }
+            } else { webCoRE_clear(); unsubscribe(webCoRE_handle());  remTsVal(sLASTWU) }
             }
         inputDupeValidation()
         }
@@ -468,8 +483,9 @@ private void resetCapFilters() {
 
 private Boolean capFiltersSelected() {
     Map cFilters = parseCustomFilterStr(getStrSetting('customCapFilters') ?: sBLANK)
-    Map perDev = cFilters?.perDevice ?: [:]
-    List<String> global = cFilters?.global ?: []
+    Map<String,Object> perDev = cFilters?.perDevice ? cFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = cFilters?.global ? cFilters.global as List<String> : []
+
     if (perDev && perDev?.keySet()?.size() || global && global?.size()) {
         return true
     }
@@ -481,7 +497,7 @@ private void setupTempDeviceSetting(List<String> deviceIds) {
 }
 
 private String getCapFilterDesc() {
-    String desc = ''
+    String desc; desc = ''
 
     // Handle noTempFromContactWater
     if (getBoolSetting('noTempFromContactWater')) {
@@ -510,13 +526,13 @@ private String getCapFilterDesc() {
 
     // Handle custom capability filters
     Map cFilters = parseCustomFilterStr(getStrSetting('customCapFilters') ?: sBLANK)
-    Map perDev = cFilters?.perDevice ?: [:]
-    List<String> global = cFilters?.global ?: []
+    Map<String,Object> perDev = cFilters?.perDevice ? cFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = cFilters?.global ? cFilters.global as List<String> : []
 
     if (perDev && perDev.keySet()?.size()) {
         setupTempDeviceSetting(perDev.keySet() as List<String>)
         desc += spanSmBldBr('Per-Device Custom Capabilities:', sCLR4D9)
-        perDev.each { String devId, caps ->
+        perDev.each { String devId, Object caps ->
             def dev = settings.tempDeviceList?.find { it.id == devId }
             if (dev) {
                 desc += spanSmBr("${sBULLET} ${dev?.displayName}: [${caps.join(', ')}]", sCLR4D9)
@@ -540,22 +556,26 @@ private void resetAttrFilters() {
     settingRemove('customAttrFilters')
 }
 
+
 private Boolean deviceFiltersSelected() {
-    return state.deviceFiltersMap?.keySet()?.size() > 0 ? true : false
+    return ((Map<String,Map>)state.deviceFiltersMap)?.keySet()?.size() > 0
 }
+
 
 private Boolean attrFiltersSelected() {
     Map cFilters = parseCustomFilterStr(getStrSetting('customAttrFilters') ?: sBLANK)
-    Map perDev = cFilters?.perDevice ?: [:]
-    List<String> global = cFilters?.global ?: []
+    Map<String,Object> perDev = cFilters?.perDevice ? cFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = cFilters?.global ? cFilters.global as List<String> : []
+
     return ((perDev && perDev.keySet()?.size()) || (global && global.size()))
 }
 
 private String getCustAttrFilterDesc() {
-    String desc = ''
+    String desc; desc = ''
+
     Map cFilters = parseCustomFilterStr(getStrSetting('customAttrFilters') ?: sBLANK)
-    Map perDev = cFilters?.perDevice ?: [:]
-    List<String> global = cFilters?.global ?: []
+    Map<String,Object> perDev = cFilters?.perDevice ? cFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = cFilters?.global ? cFilters.global as List<String> : []
 
     if (perDev && perDev.keySet()?.size()) {
         setupTempDeviceSetting(perDev.keySet() as List<String>)
@@ -580,7 +600,7 @@ private String getCustAttrFilterDesc() {
 }
 
 private void inputDupeValidation() {
-    Map<String,Map<String,List>> clnUp = ['d': [:], 'o': [:]]
+    Map<String,Map<String,List>> clnUp = (['d': [:], 'o': [:]])
     Map<String,String> dMap
     dMap = [:] + deviceSettingKeys()
     dMap.remove('pushableButtonList'); dMap.remove('holdableButtonList'); dMap.remove('doubleTapableButtonList')
@@ -598,7 +618,7 @@ private void inputDupeValidation() {
                     secItems?.retainAll(priItems)
                     if (secItems?.size()) {
                         clnUp.d[k2] = clnUp?.d[k2] ?: []
-                        clnUp.d[k2] = (clnUp?.d[k2] + secItems)?.unique()
+                        clnUp.d[k2] = (clnUp.d[k2] + secItems).unique()
                     }
                 }
             }
@@ -699,6 +719,7 @@ private static String kvListToHtmlTable(List tabList, String color=sCLRGRY) {
     return str
 }
 
+
 def deviceFiltersPage() {
     // Initialize deviceFilters in state if not already present
     state.deviceFiltersMap = state.deviceFiltersMap ?: [:]
@@ -716,14 +737,15 @@ def deviceFiltersPage() {
         section(sectHead('Configured Device Filters')) {
             if (state.deviceFiltersMap.size() > 0) {
                 // List existing device filters
-                state.deviceFiltersMap.each { String devId, filterData ->
+                ((Map<String,Map>)state.deviceFiltersMap).each { String devId, filterData ->
                     def dev = settings.allFilterDevices.find { it.id == devId }
                     log.debug "dev(${devId}): ${dev}"
                     if (dev) {
-                        def attrCount = filterData.attributes?.size() ?: 0
-                        def capCount = filterData.capabilities?.size() ?: 0
-                        def cmdCount = filterData.commands?.size() ?: 0
-                        String desc = attrCount > 0 ? spanSm("Attributes: ${filterData.attributes}") : sBLANK
+                        Integer attrCount = ((List)filterData.attributes)?.size() ?: 0
+                        Integer capCount = ((List)filterData.capabilities)?.size() ?: 0
+                        Integer cmdCount = ((List)filterData.commands)?.size() ?: 0
+                        String desc
+                        desc = attrCount > 0 ? spanSm("Attributes: ${filterData.attributes}") : sBLANK
                         desc += capCount > 0 ? (attrCount > 0 ? lineBr() : sBLANK) + spanSm("Capabilities: ${filterData.capabilities}") : sBLANK
                         desc += cmdCount > 0 ? (capCount > 0 || attrCount > 0 ? lineBr() : sBLANK) + spanSm("Commands: ${filterData.commands}") : sBLANK
                         href(name: "deviceFilterEdit${devId}", page: 'deviceFiltersActionPage', title: inTS("${dev?.displayName}"), description: desc + inputFooter(sTTM, sCLRGRY), state: 'complete', params: [deviceId: devId, action: 'edit'])
@@ -742,14 +764,14 @@ def deviceFiltersPage() {
 
         section(sectHead('Reset Filters')) {
             input 'deviceFilterReset', sBOOL, title: inTS('Clear All Device Filters?', 'reset'), required: false, defaultValue: false, submitOnChange: true
-            if (getBoolSetting('deviceFilterReset')) { settingUpdate('deviceFilterReset', sFALSE, sBOOL); state.deviceFiltersMap = [:]; }
+            if (getBoolSetting('deviceFilterReset')) { settingUpdate('deviceFilterReset', sFALSE, sBOOL); state.deviceFiltersMap = [:] }
         }
     }
 }
 
 def deviceFiltersActionPage(params) {
     log.debug "deviceFilterEditPage | params: ${params}"
-    String deviceId = params?.deviceId
+    String deviceId; deviceId = params?.deviceId
     String action = params?.action
 
     Map actionMap = [
@@ -775,7 +797,7 @@ def deviceFiltersActionPage(params) {
             def device = action == 'add' ? settings.selectedFilterDev : settings.allFilterDevices.find { it.id == deviceId }
             if (device) {
                 // Get existing filter data if editing
-                Map filterData = state.deviceFiltersMap[deviceId] ?: [:]
+                Map filterData = (state.deviceFiltersMap[deviceId] ?: [:]) as Map
 
                 if (action == 'remove') {
                     section(sectHead('Confirm Removal')) {
@@ -783,7 +805,7 @@ def deviceFiltersActionPage(params) {
                         input name: 'confirmRemove', type: sBOOL, title: inTS('Confirm Removal', 'reset'), defaultValue: false, submitOnChange: false
 
                         if (getBoolSetting('confirmRemove')) {
-                            state.deviceFiltersMap.remove(deviceId)
+                            ((Map)state.deviceFiltersMap).remove(deviceId)
                             app.removeSetting('confirmRemove')
                             return deviceFiltersPage()
                         }
@@ -837,7 +859,7 @@ def deviceFilterEditPage(params) {
             String devId = device.id
 
             // Retrieve existing filter data if any
-            Map filterData = state.deviceFiltersMap[devId] ?: [attributes: [], capabilities: [], commands: [], name: device.displayName]
+            Map filterData = (state.deviceFiltersMap[devId] ?: [attributes: [], capabilities: [], commands: [], name: device.displayName]) as Map
 
             section(sectHead("Configure Filters for ${device.displayName}")) {
                 // Attribute selection
@@ -851,7 +873,7 @@ def deviceFilterEditPage(params) {
 
                 // Save or Remove options
                 input name: 'saveDeviceFilter', type: 'bool', title: inTS('Save Filter'), defaultValue: false, submitOnChange: true
-                if (state.deviceFiltersMap.containsKey(devId)) {
+                if (((Map)state.deviceFiltersMap).containsKey(devId)) {
                     input name: 'removeDeviceFilter', type: 'bool', title: inTS('Remove Device Filter'), defaultValue: false, submitOnChange: true
                 }
 
@@ -880,20 +902,20 @@ def deviceFilterEditPage(params) {
 }
 
 private String getDeviceFiltersDesc() {
-    String desc = ''
-    state.deviceFiltersMap.each { String devId, Map filterData ->
+    String desc; desc = ''
+    (Map<String,Map>)state.deviceFiltersMap?.each { String devId, Map filterData ->
         desc += spanSmBld("${filterData.name}", sCLR4D9) + lineBr()
 
-        if (filterData.attributes?.size()) {
-            desc += spanSm(" ${sBULLET} Attributes: [${filterData.attributes.join(', ')}]", sCLR4D9) + lineBr()
+        if (((List)filterData.attributes)?.size()) {
+            desc += spanSm(" ${sBULLET} Attributes: [${((List)filterData.attributes).join(', ')}]", sCLR4D9) + lineBr()
         }
 
-        if (filterData.capabilities?.size()) {
-            desc += spanSm(" ${sBULLET} Capabilities: [${filterData.capabilities.join(', ')}]", sCLR4D9) + lineBr()
+        if (((List)filterData.capabilities)?.size()) {
+            desc += spanSm(" ${sBULLET} Capabilities: [${((List)filterData.capabilities).join(', ')}]", sCLR4D9) + lineBr()
         }
 
-        if (filterData.commands?.size()) {
-            desc += spanSm(" ${sBULLET} Commands: [${filterData.commands.join(', ')}]", sCLR4D9) + lineBr()
+        if (((List)filterData.commands)?.size()) {
+            desc += spanSm(" ${sBULLET} Commands: [${((List)filterData.commands).join(', ')}]", sCLR4D9) + lineBr()
         }
     }
     return desc
@@ -1041,7 +1063,7 @@ def deviceDebugPage() {
 
         if (devMode()) {
             section(sectHead('TimeStamp Debug Data')) {
-                Map tsMap = tsDtMapFLD[gtAppId()] ?: [:]
+                Map tsMap = gtTsMap()
                 paragraph "${tsMap}"
             }
         }
@@ -1219,7 +1241,7 @@ private Map getDeviceDebugMap(dev) {
     return r
 }
 
-private Boolean markDeviceUnavailable(dev) {
+private static Boolean markDeviceUnavailable(dev) {
     if (dev) {
         def lastAct = dev.getLastActivity()
         if (lastAct) {
@@ -1267,6 +1289,8 @@ def installed() {
 
 def updated() {
     logDebug("${(String)app.name} | updated() has been called...")
+    List<String> tstatBoth = tstatBothNames()
+    if (tstatBoth) { logWarn("In both Cool Only and Heat Only thermostat lists (treated as normal thermostats until removed from one): ${tstatBoth.join(', ')}") }
     state.installData = state.installData ?: [initVer: appVersionFLD, dt: getDtNow(), updatedDt: getDtNow(), shownDonation: false]
     unsubscribe()
     appCleanup()
@@ -1419,9 +1443,10 @@ private List renderDevices() {
     return devList
 }
 
-private String sanitizeName(String name) {
+private static String sanitizeName(String name) {
     // Remove all characters except alphanumerics, spaces, and apostrophes
-    String sanitized = name
+    String sanitized
+    sanitized = name
         .replaceAll(/[^a-zA-Z0-9 ']/, '')
         .trim()
         .replaceAll(/^[^a-zA-Z0-9]+/, '') // Remove leading non-alphanumeric characters
@@ -1744,7 +1769,10 @@ def deviceCommands() {
     return results
 }
 
-private processCmd(String devId, String command, List params) {
+private processCmd(String idevId, String icommand, List params) {
+    String devId; devId = idevId
+    String command; command = icommand
+
     Long execDt = wnow()
     Boolean shw = getBoolSetting('showCmdLogs')
 
@@ -1844,9 +1872,9 @@ private void checkPluginHealth() {
     
     sendHttpPost("http://${state.pluginDetails.pluginIP}:${state.pluginDetails.pluginPort}/healthCheck", [
         app_id: gtAppId(),
-        access_token: getTsVal(sATK),
+        access_token: (String)state.accessToken,
         app_version: appVersionFLD,
-        hubDateTime: new Date().format('yyyy-MM-dd HH:mm:ss z', location.timeZone)
+        hubDateTime: new Date().format('yyyy-MM-dd HH:mm:ss z', (TimeZone)location.timeZone)
     ], 'pluginHealthCheckResponse', getBoolSetting('showDebugLogs'))
 }
 
@@ -1862,7 +1890,7 @@ def healthStatus() {
             version: body?.pluginVersion,
             memory: body?.memory,
             uptime: body?.uptime,
-            lastCheckin: now()
+            lastCheckin: wnow()
         ]
         remTsVal(sSVR)
         updCodeVerMap('plugin', body?.pluginVersion ?: sNULL)
@@ -1880,7 +1908,7 @@ private Map analyzePluginHealth() {
     ]
 
     Map pluginDetails = state.pluginDetails ?: [:]
-    Long lastCheckin = pluginDetails.lastCheckin ?: 0
+    Long lastCheckin = (pluginDetails.lastCheckin ?: 0L ) as Long
 
     // Check if plugin has ever connected
     if (!lastCheckin) {
@@ -1889,9 +1917,9 @@ private Map analyzePluginHealth() {
     }
 
     // Check time since last communication
-    Long diffMs = now() - lastCheckin
-    Long diffMins = diffMs / 60000
-    Long diffHours = diffMins / 60
+    Long diffMs = wnow() - lastCheckin
+    Long diffMins = (diffMs / 60000) as Long
+    Long diffHours = (diffMins / 60) as Long
 
     if (diffHours > 24) {
         result.messages.push("Plugin hasn't communicated in ${Math.round(diffHours/24)} days")
@@ -1929,11 +1957,13 @@ def deviceAttribute() {
     compressedRender contentType: sAPPJSON, data: resultJson, code: code
 }
 
+
 static Map findVirtPistonDevice(id) {
     Map aa = getPistonById("${id}".toString())
     /* groovylint-disable-next-line ReturnsNullInsteadOfEmptyCollection */
     return aa ?: null
 }
+
 
 Map<String,Integer> deviceCapabilityList(device) {
     String devid = gtDevId(device)
@@ -1954,8 +1984,11 @@ Map<String,Integer> deviceCapabilityList(device) {
     if (isDeviceInInput('garageList', devid)) { capItems['GarageDoorControl'] = 1 }
     if (isDeviceInInput('tstatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems?.remove('ThermostatFanMode') }
     if (isDeviceInInput('tstatFanList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
-    if (isDeviceInInput('tstatCoolList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 }; capItems.remove('ThermostatHeatingSetpoint') }
-    if (isDeviceInInput('tstatHeatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 };; capItems.remove('ThermostatCoolingSetpoint') }
+    // in either list (even both, a conflict) it's a thermostat; only an exact cool/heat-only choice drops a setpoint
+    if (isDeviceInInput('tstatCoolList', devid) || isDeviceInInput('tstatHeatList', devid)) { ['Thermostat', 'ThermostatOperatingState'].each { String cap -> capItems[cap] = 1 } }
+    String tOnly = tstatOnly(devid)
+    if (tOnly == 'cool') { capItems.remove('ThermostatHeatingSetpoint') }
+    if (tOnly == 'heat') { capItems.remove('ThermostatCoolingSetpoint') }
 
     if (getBoolSetting('noTempFromContactWater') && capItems['TemperatureMeasurement'] && (capItems['ContactSensor'] || capItems['WaterSensor'])) {
         Boolean remTemp; remTemp = true
@@ -1981,14 +2014,18 @@ Map<String,Integer> deviceCapabilityList(device) {
 
     // Apply custom capability filters
     Map customFilters = parseCustomFilterStr(getStrSetting('customCapFilters') ?: '')
-    customFilters.global?.each { cap -> capItems.remove(cap) }
-    customFilters.perDevice?.get(devid)?.each { cap -> capItems.remove(cap) }
+    Map<String,Object> perDev = customFilters?.perDevice ? customFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = customFilters?.global ? customFilters.global as List<String> : []
+
+    global?.each { cap -> capItems.remove(cap) }
+    perDev?.get(devid)?.each { cap -> capItems.remove(cap) }
 
     // Apply state.deviceFiltersMap
-    state.deviceFiltersMap?.get(devid)?.capabilities?.each { cap -> capItems.remove(cap) }
+    ((List)((Map<String,Map>)state.deviceFiltersMap)?.get(devid)?.capabilities)?.each { cap -> capItems.remove(cap) }
 
     return capItems?.sort { (String)it.key }
 }
+
 
 Map<String,Integer> deviceCommandList(device) {
     String devid = gtDevId(device)
@@ -2004,8 +2041,9 @@ Map<String,Integer> deviceCommandList(device) {
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { cmds.remove('doubleTap') }
 
     if (isDeviceInInput('tstatList', devid)) { ['setThermostatFanMode', 'fanAuto', 'fanOn', 'fanCirculate'].each { cmds.remove(it) } }
-    if (isDeviceInInput('tstatCoolList', devid)) { ['setHeatingSetpoint', 'auto', 'heat'].each { cmds.remove(it) } }
-    if (isDeviceInInput('tstatHeatList', devid)) { ['setCoolingSetpoint', 'auto', 'cool'].each { cmds.remove(it) } }
+    String tOnly = tstatOnly(devid)
+    if (tOnly == 'cool') { ['setHeatingSetpoint', 'auto', 'heat'].each { cmds.remove(it) } }
+    if (tOnly == 'heat') { ['setCoolingSetpoint', 'auto', 'cool'].each { cmds.remove(it) } }
     if (isDeviceInInput('removeColorControl', devid)) { ['setColor', 'setHue', 'setSaturation'].each { cmds.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { cmds.remove('setColorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['setEffect', 'setNextEffect', 'setPreviousEffect'].each { cmds.remove(it) } }
@@ -2016,19 +2054,23 @@ Map<String,Integer> deviceCommandList(device) {
 
     // Apply custom command filters
     Map customFilters = parseCustomFilterStr(getStrSetting('customCmdFilters') ?: '')
-    customFilters.global?.each { cmd -> cmds.remove(cmd) }
-    customFilters.perDevice?.get(devid)?.each { cmd -> cmds.remove(cmd) }
+    Map<String,Object> perDev = customFilters?.perDevice ? customFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = customFilters?.global ? customFilters.global as List<String> : []
+
+    global?.each { cmd -> cmds.remove(cmd) }
+    perDev?.get(devid)?.each { cmd -> cmds.remove(cmd) }
 
     // Apply state.deviceFiltersMap
-    state.deviceFiltersMap?.get(devid)?.commands?.each { cmd -> cmds.remove(cmd) }
+    ((List)((Map<String,Map>)state.deviceFiltersMap)?.get(devid)?.commands)?.each { cmd -> cmds.remove(cmd) }
     return cmds
 }
 
-private Map parseCustomFilterStr(String text) {
-    Map result = [
+
+private static Map<String,Object> parseCustomFilterStr(String text) {
+    Map<String,Object> result = [
         perDevice: [:],
         global: []
-    ]
+    ] as Map<String, Object>
 
     // Match sections either inside [ ] or standalone without brackets.
     java.util.regex.Matcher matcher = text =~ /\[([^\]]+)\]|([^,\[]+)(?=\s*,|$)/
@@ -2052,13 +2094,15 @@ private Map parseCustomFilterStr(String text) {
     return result
 }
 
-Map<String,Object> deviceAttributeList(device) {
+
+Map<String,Object> deviceAttributeList(device, Boolean withValues=true) {
     String devid = gtDevId(device)
     if (!device || !devid) { return [:] }
 
     // Start with all attributes that are in the allowedListFLD
     Map<String,Object> atts = ((List)device.getSupportedAttributes())?.findAll { (String)it.name in allowedListFLD.attributes }?.collectEntries { attribute ->
         String attr = (String) attribute.name
+        if (!withValues) { return [(attr): null] }
         try {
             [(attr): device.currentValue(attr)]
         } catch (ignored) {
@@ -2071,8 +2115,9 @@ Map<String,Object> deviceAttributeList(device) {
     if (!isDeviceInInput('holdableButtonList', devid)) { atts.remove('held') }
     if (!isDeviceInInput('doubleTapableButtonList', devid)) { atts.remove('doubleTapped') }
 
-    if (isDeviceInInput('tstatCoolList', devid)) { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = supportedThermostatModes ?: ['cool', 'off'] }
-    if (isDeviceInInput('tstatHeatList', devid)) { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = supportedThermostatModes ?: ['heat', 'off'] }
+    String tOnly = tstatOnly(devid)
+    if (tOnly == 'cool') { atts.remove('heatingSetpoint'); atts.remove('heatingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(tOnly, atts['supportedThermostatModes']) }
+    if (tOnly == 'heat') { atts.remove('coolingSetpoint'); atts.remove('coolingSetpointRange'); atts['supportedThermostatModes'] = tstatModesFor(tOnly, atts['supportedThermostatModes']) }
     if (isDeviceInInput('removeColorControl', devid)) { ['RGB', 'color', 'colorName', 'hue', 'saturation'].each { atts.remove(it) } }
     if (isDeviceInInput('removeColorTemperature', devid)) { atts.remove('colorTemperature') }
     if (isDeviceInInput('removeLightEffects', devid)) { ['effectName', 'lightEffects'].each { atts.remove(it) } }
@@ -2081,15 +2126,65 @@ Map<String,Object> deviceAttributeList(device) {
     if (isDeviceInInput('removeThermostatCoolingSetpoint', devid)) { ['thermostatCoolingSetpoint', 'coolingSetpoint'].each { atts.remove(it) } }
     if (isDeviceInInput('removeThermostatHeatingSetpoint', devid)) { ['thermostatHeatingSetpoint', 'heatingSetpoint'].each { atts.remove(it) } }
 
+    // remove* capability settings: also stop sending their attributes, unless a remaining capability still needs them
+    List<String> remSet = remAttrFLD.keySet().findAll { String k -> isDeviceInInput(k, devid) } as List<String>
+    if (remSet) {
+        Set<String> caps = deviceCapabilityList(device).keySet()
+        remSet.each { String k ->
+            Map<String,List<String>> r = remAttrFLD[k]
+            if (!r.keepIf.any { String c -> c in caps }) { r.attrs.each { String a -> atts.remove(a) } }
+        }
+    }
+
     // Apply custom attribute filters
     Map customFilters = parseCustomFilterStr(getStrSetting('customAttrFilters') ?: '')
-    customFilters.global?.each { attr -> atts.remove(attr) }
-    customFilters.perDevice?.get(devid)?.each { attr -> atts.remove(attr) }
+    Map<String,Object> perDev = customFilters?.perDevice ? customFilters.perDevice as Map<String,Object> : [:]
+    List<String> global = customFilters?.global ? customFilters.global as List<String> : []
+
+    global?.each { attr -> atts.remove(attr) }
+    perDev?.get(devid)?.each { attr -> atts.remove(attr) }
 
     // Apply state.deviceFiltersMap
-    state.deviceFiltersMap?.get(devid)?.attributes?.each { attr -> atts.remove(attr) }
+    ((List)((Map<String,Map>)state.deviceFiltersMap)?.get(devid)?.attributes)?.each { attr -> atts.remove(attr) }
 
     return atts
+}
+
+// Display names of thermostats selected in both Cool Only and Heat Only lists (a conflict)
+private List<String> tstatBothNames() {
+    return ((List)settings.tstatCoolList)?.findAll { c -> ((List)settings.tstatHeatList)?.any { h -> gtDevId(h) == gtDevId(c) } }?.collect { (String)it.displayName } ?: []
+}
+
+// 'cool' / 'heat' when the thermostat is in exactly one of the cool-only / heat-only lists.
+// A device in both lists is a conflict (flagged on the settings page) and is treated as neither.
+private String tstatOnly(String devid) {
+    Boolean c = isDeviceInInput('tstatCoolList', devid) as Boolean
+    Boolean h = isDeviceInInput('tstatHeatList', devid) as Boolean
+    return (c && !h) ? 'cool' : ((h && !c) ? 'heat' : sNULL)
+}
+
+// For cool-only/heat-only thermostats, keep only the device-reported modes that fit (default when none do).
+// Used for both the full device data and live supportedThermostatModes events. Other devices: value unchanged.
+// tOnly: result of tstatOnly(devid)
+private static tstatModesFor(String tOnly, val) {
+    if (tOnly == 'cool') { return filterTstatModes(val, ['cool', 'off'], ['cool', 'off']) }
+    if (tOnly == 'heat') { return filterTstatModes(val, ['heat', 'emergency heat', 'off'], ['heat', 'off']) }
+    return val
+}
+
+private static List<String> filterTstatModes(val, List<String> allowed, List<String> dflt) {
+    List<String> modes
+    if (val instanceof List) {
+        modes = ((List)val).collect { it?.toString() }
+    } else if (val) {
+        modes = (List<String>)(val.toString().replaceAll(/[\[\]"]/, '').split(',') as List)
+    } else {
+        modes = []
+    }
+    // normalize case/spacing; drivers report e.g. "Heat" or "emergencyHeat"
+    List<String> norm = modes.collect { String it -> String m = it?.trim()?.toLowerCase()?.replaceAll(/\s+/, ' '); m == 'emergencyheat' ? 'emergency heat' : m }
+    List<String> res = norm.findAll { String it -> it in allowed }.unique()
+    return res ?: dflt
 }
 
 def getAllData() {
@@ -2182,10 +2277,14 @@ Boolean isDeviceInInput(String setKey, String devId) {
 void registerChangeHandler(List devices, Boolean showlog=false) {
     devices?.each { device ->
         String devid = gtDevId(device)
-        List<String> theAtts = ((List)device.getSupportedAttributes())?.collect { (String)it.name }?.unique()
+        // names only: skip reading current values, which is slow across many devices
+        Map<String,Object> attrMap = deviceAttributeList(device, false)
+        List<String> theAtts = attrMap.collect{ (String)it.key }?.unique()
+        //List<String> theAtts = ((List)device.getSupportedAttributes())?.collect { (String)it.name }?.unique()
         if (showlog) { log.debug "atts: ${theAtts}" }
         theAtts?.each { String att ->
             if (allowedListFLD.attributes.contains(att)) {
+                // this is a capability filter
                 if (getBoolSetting('noTempFromContactWater') && att == 'temperature' && (device.hasAttribute('contact') || device.hasAttribute('water'))) {
                     Boolean skipAtt; skipAtt = true
                     if (getListSetting('sensorAllowTemp')) {
@@ -2193,7 +2292,7 @@ void registerChangeHandler(List devices, Boolean showlog=false) {
                     }
                     if (skipAtt) { return }
                 }
-                attMapFLD.each { String k, String v -> if (att == k && isDeviceInInput("remove${v}".toString(), devid)) { return } }
+
                 if (
                     (att == 'pushed' && !isDeviceInInput('pushableButtonList', devid)) ||
                     (att == 'held' && !isDeviceInInput('holdableButtonList', devid)) ||
@@ -2279,15 +2378,20 @@ def changeHandler(evt) {
             if (getBoolSetting('enableWebCoRE')) {
                 sendEvt = false
                 if ((String)evt.value == 'pistonList') {
-                    List<Map> p; p = (List<Map>)webCoREFLD?.pistons ?: []
                     Map d = evt.jsonData ?: [:]
                     //if (evtLog) { logDebug("got webCoRE islist: ${d.pistons.is(List)} ${d}") }
                     if (d.id && d.pistons) {
-                        List<Map> pl = d.pistons as List<Map>
-                        p.removeAll { it.iid == d.id }
-                        p += pl.collect { [iid:d.id] + it }.sort { (String)it.n }
-                        def a = webCoREFLD?.cbk
-                        webCoREFLD = [cbk: a, updated: wnow(), pistons: p]
+                        String tok = getTheLock(sWCLF, 'webCoRE pistonList')
+                        try {
+                            List<Map> p; p = [] + ((List<Map>)webCoREFLD?.pistons ?: [])
+                            List<Map> pl = d.pistons as List<Map>
+                            p.removeAll { it.iid == d.id }
+                            p += pl.collect { [iid:d.id] + it }.sort { (String)it.n }
+                            def a = webCoREFLD?.cbk
+                            webCoREFLD = [cbk: a, updated: wnow(), pistons: p]
+                        } finally {
+                            releaseTheLock(sWCLF, tok)
+                        }
                         updTsVal(sLASTWU)
                     }
 
@@ -2311,6 +2415,10 @@ def changeHandler(evt) {
         case 'doubleTapped':
             Map evtData = [buttonNumber: value]
             sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: 'button', evtValue: attr, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: evtData])
+            break
+        case 'supportedThermostatModes':
+            if (deviceid) { value = tstatModesFor(tstatOnly(deviceid), value) }
+            sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: attr, evtValue: value, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: null])
             break
         default:
             sendItems.push([evtSource: src, evtDeviceName: deviceName, evtDeviceId: deviceid, evtAttr: attr, evtValue: value, evtUnit: evt?.unit ?: sBLANK, evtDate: dt, evtData: null])
@@ -2384,7 +2492,7 @@ void asyncHttpCmdResp(response, Map data) {
         String src
         try {
             resp = response?.getData()
-        } catch(e){
+        } catch(ignored){
             resp = null	
         }
         src = data?.src ? (String)data.src : 'Unknown'
@@ -2404,10 +2512,12 @@ String getServerAddress() {
     if (sv == sNULL) {
         Map pluginDetails = (Map)gtState('pluginDetails') ?: [:]
         sv = "${pluginDetails.pluginIP}:${pluginDetails.pluginPort}".toString()
-        updTsVal(sSVR, sv)
+        // only cache once the plugin's IP and port are known; otherwise retry next call
+        if (pluginDetails.pluginIP && pluginDetails.pluginPort) { updTsVal(sSVR, sv) }
         updTsVal(sDBG, getBoolSetting('showDebugLogs').toString())
         updTsVal(sEVT, getBoolSetting('showEventLogs').toString())
-        updTsVal(sATK, (String)gtState('accessToken'))
+        String atk = (String)gtState('accessToken')
+        if (atk) { updTsVal(sATK, atk) } else { remTsVal(sATK) }
         updTsVal('lastActTs')
     }
     return sv
@@ -2436,7 +2546,7 @@ String getPluginStatusDesc() {
 
         // Include the lastCheckin Timestamp to local date/time
         Long lastCheckin = state?.pluginDetails?.lastCheckin ?: 0
-        out += spanSmBld(" ${sBULLET} Last Checkin:", sCLRGRY) + spanSmBr(" ${lastCheckin ? new Date(lastCheckin).format('MM/dd/yyyy hh:mm:ss a', location?.timeZone) : 'Never'}", sCLRGRY)
+        out += spanSmBld(" ${sBULLET} Last Checkin:", sCLRGRY) + spanSmBr(" ${lastCheckin ? new Date(lastCheckin).format('MM/dd/yyyy hh:mm:ss a', (TimeZone)location.timeZone) : 'Never'}", sCLRGRY)
 
         // Include Polling Interval
         Integer pollingInterval = settings.polling_seconds ?: 900
@@ -2485,10 +2595,26 @@ private void webCoRE_init(pistonExecutedCbk=null) {
         List tmp = getListSetting('pistonList')
         if (tmp) { logInfo("Subscribed to (${tmp.size()} WebCoRE Pistons)") }
         subscribe(location, webCoRE_handle(), changeHandler)
-        if (!webCoREFLD) {
-            webCoREFLD = [:] + [cbk:true] // pistonExecutedCbk]
-            webCoRE_poll(true)
+        Boolean doPoll; doPoll = false
+        String tok = getTheLock(sWCLF, 'webCoRE_init')
+        try {
+            if (!webCoREFLD) {
+                webCoREFLD = [:] + [cbk:true] // pistonExecutedCbk]
+                doPoll = true
+            }
+        } finally {
+            releaseTheLock(sWCLF, tok)
         }
+        if (doPoll) { webCoRE_poll(true) }
+    }
+}
+
+private void webCoRE_clear() {
+    String tok = getTheLock(sWCLF, 'webCoRE_clear')
+    try {
+        webCoREFLD = [:]
+    } finally {
+        releaseTheLock(sWCLF, tok)
     }
 }
 
@@ -2503,7 +2629,7 @@ private void webCoRE_poll(Boolean now = false) {
 }
 
 static List webCoRE_list() {
-    return ((List<Map>)webCoREFLD?.pistons)?.sort { it?.n }?.collect { [(it?.id): ((String)it?.a)?.replaceAll('<[^>]*>', sBLANK)] }
+    return ((List<Map>)webCoREFLD?.pistons)?.sort(false) { it?.n }?.collect { [(it?.id): ((String)it?.a)?.replaceAll('<[^>]*>', sBLANK)] }
 }
 
 static Map getPistonById(String rId) {
@@ -2582,7 +2708,7 @@ def pluginStatus() {
     pluginDetails.isLocal = body?.isLocal ?: false
     pluginDetails.memory = body?.memory ?: null
     pluginDetails.uptime = body?.uptime ?: null
-    pluginDetails.lastCheckin = now()
+    pluginDetails.lastCheckin = wnow()
     state.pluginDetails = pluginDetails
 
     if (body?.version) { updCodeVerMap('plugin', (String)body?.version) }
@@ -2599,7 +2725,7 @@ def registerPluginForUpdates() {
         version: body?.pluginVersion ?: null,
         memory: body?.memory ?: null,
         uptime: body?.uptime ?: null,
-        lastCheckin: now()
+        lastCheckin: wnow()
     ]
     remTsVal(sSVR)
     updCodeVerMap('plugin', (String)body?.pluginVersion ?: sNULL)
@@ -2770,44 +2896,46 @@ private List codeUpdateItems(Boolean shrt=false) {
     return updItems
 }
 
-@Field volatile static Map<String,Map> tsDtMapFLD = [:]
+// Shared by every concurrently running handler: outer and per-app maps are ConcurrentHashMaps (no null values)
+@Field static final Map<String,Map> tsDtMapFLD = new ConcurrentHashMap<String,Map>()
+
+@CompileStatic
+private Map<String,String> gtTsMap() {
+    String appId = gtAppId()
+    Map<String,String> m; m = (Map<String,String>)tsDtMapFLD[appId]
+    if (m == null) {
+        tsDtMapFLD.putIfAbsent(appId, new ConcurrentHashMap<String,String>())
+        m = (Map<String,String>)tsDtMapFLD[appId]
+    }
+    return m
+}
 
 @CompileStatic
 Integer getLastTsValSecs(String val, Integer nullVal=1000000) {
-    String appId = gtAppId()
-    Map tsMap = tsDtMapFLD[appId] ?: [:]
+    Map tsMap = gtTsMap()
     return (val && tsMap && tsMap[val]) ? GetTimeDiffSeconds((String)tsMap[val]).toInteger() : nullVal
 }
 
 @CompileStatic
 private void updTsVal(String key, String dt=sNULL) {
-    String appId = gtAppId()
-    Map data = tsDtMapFLD[appId] ?: [:]
-    if (key) { data[key] = dt ?: getDtNow() }
-    tsDtMapFLD[appId] = data
-// tsDtMapFLD = tsDtMapFLD
+    if (key) { gtTsMap()[key] = dt ?: getDtNow() }
 }
 
 private void remTsVal(key) {
-    String appId = gtAppId()
-    Map data = tsDtMapFLD[appId] ?: [:]
+    Map data = gtTsMap()
     if (key) {
-        if (key.is(List)) {
-            List<String> klist = (List)key
-            klist.each { k -> if (data.containsKey(k)) { data.remove(k) } }
+        if (key instanceof List) {
+            ((List)key).each { k -> if (k != null) { data.remove(k) } }
         } else {
             String ks = key
-            if (ks && data.containsKey(ks)) { data.remove(ks) }
+            if (ks) { data.remove(ks) }
         }
-        tsDtMapFLD[appId] = data
-    // tsDtMapFLD = tsDtMapFLD
     }
 }
 
 @CompileStatic
 private String getTsVal(String val) {
-    String appId = gtAppId()
-    Map tsMap = tsDtMapFLD[appId]
+    Map tsMap = gtTsMap()
     if (val && tsMap && tsMap[val]) { return (String)tsMap[val] }
     return sNULL
 }
@@ -2950,21 +3078,18 @@ private void addToHistory(String logKey, Map data, Integer max=10) {
     String appId = gtAppId()
     Boolean ssOk = true
     /* groovylint-disable-next-line UnusedVariable */
-    getTheLock(sHMLF, "addToHistory(${logKey})")
-    // log.trace "lock wait: ${aa}"
-
-    Map<String,List<Map>> memStore = historyMapFLD[appId] ?: [:]
-    List<Map> eData; eData = (List<Map>)memStore[logKey] ?: []
-    if (eData.find { it?.data == data }) {
-        releaseTheLock(sHMLF)
-        return
-}
-    eData.push([dt: getDtNow(), gt: wnow(), data: data])
-    Integer lsiz = eData.size()
-    if (!ssOk || lsiz > max) { eData = eData.drop((lsiz - max)) }
-    updMemStoreItem(logKey, eData)
-
-    releaseTheLock(sHMLF)
+    String tok = getTheLock(sHMLF, "addToHistory(${logKey})")
+    try {
+        Map<String,List<Map>> memStore = historyMapFLD[appId] ?: [:]
+        List<Map> eData; eData = (List<Map>)memStore[logKey] ?: []
+        if (eData.find { it?.data == data }) { return }
+        eData.push([dt: getDtNow(), gt: wnow(), data: data])
+        Integer lsiz = eData.size()
+        if (!ssOk || lsiz > max) { eData = eData.drop((lsiz - max)) }
+        updMemStoreItem(logKey, eData)
+    } finally {
+        releaseTheLock(sHMLF, tok)
+    }
 }
 
 private void logDebug(String msg)  { if (getBoolSetting('showDebugLogs')) { logPrefix(sDBG, msg, 'purple') } }
@@ -2989,27 +3114,23 @@ private void logPrefix(String lvl, String msg, String color = sNULL) {
 }
 
 private List<Map> getCmdHistory() {
-    getTheLock(sHMLF, 'getCmdHistory')
-    // log.trace "lock wait: ${aa}"
-
-    List<Map> his; his = getMemStoreItem('cmdHistory')
-    if (his == null) { his = [] }
-    List<Map> newHis = [] + his
-
-    releaseTheLock(sHMLF)
-    return newHis
+    String tok = getTheLock(sHMLF, 'getCmdHistory')
+    try {
+        List<Map> his = getMemStoreItem('cmdHistory')
+        return ([] + (his ?: [])) as List<Map>
+    } finally {
+        releaseTheLock(sHMLF, tok)
+    }
 }
 
 private List<Map> getEvtHistory() {
-    getTheLock(sHMLF, 'getEvtHistory')
-    // log.trace "lock wait: ${aa}"
-
-    List<Map> his; his = getMemStoreItem('evtHistory')
-    if (his == null) { his = [] }
-    List<Map> newHis = [] + his
-
-    releaseTheLock(sHMLF)
-    return newHis
+    String tok = getTheLock(sHMLF, 'getEvtHistory')
+    try {
+        List<Map> his = getMemStoreItem('evtHistory')
+        return ([] + (his ?: [])) as List<Map>
+    } finally {
+        releaseTheLock(sHMLF, tok)
+    }
 }
 
 // private void clearHistory() {
@@ -3053,74 +3174,114 @@ static void mb(String meth=sNULL) {
 
 @Field static final String sHMLF = 'theHistMapLockFLD'
 @Field static Semaphore histMapLockFLD = new Semaphore(1)
+@Field static final String sWCLF = 'theWebCoRELockFLD'
+@Field static Semaphore webCoRELockFLD = new Semaphore(1)
+
 
 @CompileStatic
 static Integer getSemaNum(String name) {
     //log.warn 'unrecognized lock name...'
-    return (name == sHMLF) ? 0 : 0
+    return (name == sWCLF) ? 1 : 0
 }
+
 
 @CompileStatic
 static Semaphore getSema(Integer snum) {
     switch (snum) {
         case 0:
             return histMapLockFLD
+        case 1:
+            return webCoRELockFLD
         default: // log.error "bad hash result $snum"
             return null
     }
 }
 
-@Field volatile static Map<String,Long> lockTimesFLD = [:]
-@Field volatile static Map<String,String> lockHolderFLD = [:]
+@Field static final Map<String,Long> lockTimesFLD = new ConcurrentHashMap<String,Long>()
+@Field static final Map<String,String> lockHolderFLD = new ConcurrentHashMap<String,String>()
+// Lock generation: goes up exactly once per release. Whoever returns a permit (the holder, or a waiter
+// overriding a stuck/dead holder) must first win a compare-and-set from the generation it observed to
+// gen+1. Only one party can win per generation, so the binary semaphore never gains a second permit,
+// even if a holder stalls mid-release and resumes after being overridden (its CAS then fails).
+@Field static final Map<String,Long> lockGenFLD = new ConcurrentHashMap<String,Long>()
 
 @CompileStatic
-void getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
-    Boolean a = getTheLockW(qname, meth, longWait)
+static Long gtLockGen(String semaSNum) { Long g = lockGenFLD[semaSNum]; return g == null ? 0L : g }
+
+@CompileStatic
+static Boolean casLockGen(String semaSNum, Long expect) {
+    // generation 0 is never stored: the first release creates the entry
+    return expect == 0L ? (lockGenFLD.putIfAbsent(semaSNum, 1L) == null) : lockGenFLD.replace(semaSNum, expect, expect + 1L)
 }
 
+// Each acquire records its time, then a unique token in lockHolderFLD. Releasing requires removing that
+// exact token (remove(key, token)) and then winning the generation CAS.
+// Waiters recover two failure cases, both after 30s:
+//  1. a recorded holder stuck > 30s since its acquire: take its token away, win the CAS, release
+//  2. the semaphore is held with no holder recorded (holder died between acquiring and recording its
+//     token, or mid-release). A normal acquire/release passes through this state for an instant, so the
+//     timer restarts whenever holder, time or generation changes; a release since the timer started
+//     changes the generation, so the CAS fails and the waiter backs off.
 @CompileStatic
-Boolean getTheLockW(String qname, String meth=sNULL, Boolean longWait=false) {
+String getTheLock(String qname, String meth=sNULL, Boolean longWait=false) {
     Long waitT = longWait ? 1000L : 60L
-    Boolean wait; wait = false
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
     Semaphore sema = getSema(semaNum)
+    Long unownedSince; unownedSince = null
+    String seen; seen = null   // holder|time|generation observed on the previous poll
+    Long seenGen; seenGen = null
     while (!sema.tryAcquire()) {
-        // did not get the lock
-        Long timeL; timeL = lockTimesFLD[semaSNum]
-        if (timeL == null) {
-            timeL = wnow()
-            lockTimesFLD[semaSNum] = timeL
-        // lockTimesFLD = lockTimesFLD
+        Long gen = gtLockGen(semaSNum)   // read before holder/time, like releaseTheLock
+        String holder = lockHolderFLD[semaSNum]
+        Long timeL = lockTimesFLD[semaSNum]
+        if (holder && timeL != null && (wnow() - timeL) > 30000L) {
+            if (lockHolderFLD.remove(semaSNum, holder) && casLockGen(semaSNum, gen)) {
+                lockTimesFLD.remove(semaSNum, timeL)
+                sema.release()
+                if (devMode()) { logWarn "overriding lock ${qname} held by ${holder}, $meth" }
+            }
+            continue
         }
-        if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${(String)lockHolderFLD[semaSNum]}" }
+        String cur = "${holder}|${timeL}|${gen}".toString()
+        if (holder || sema.availablePermits() > 0) {
+            unownedSince = null
+            seen = null
+        } else if (unownedSince == null || cur != seen) {
+            unownedSince = wnow()
+            seen = cur
+            seenGen = gen
+        } else if ((wnow() - unownedSince) > 30000L) {
+            if (sema.availablePermits() < 1 && lockHolderFLD[semaSNum] == null && casLockGen(semaSNum, seenGen)) {
+                if (timeL != null) { lockTimesFLD.remove(semaSNum, timeL) }
+                sema.release()
+                if (devMode()) { logWarn "overriding unowned lock ${qname}, $meth" }
+            }
+            unownedSince = null
+            seen = null
+            continue
+        }
+        if (devMode()) { logWarn "waiting for ${qname} ${semaSNum} lock access, $meth, long: $longWait, holder: ${holder}" }
         wpauseExecution(waitT)
-        wait = true
-        if ((wnow() - timeL) > 30000L) {
-            releaseTheLock(qname)
-            if (devMode()) { logWarn "overriding lock $meth" }
-        }
     }
-    lockTimesFLD[semaSNum] = wnow()
-    // lockTimesFLD = lockTimesFLD
-    lockHolderFLD[semaSNum] = "${gtAppId()} ${meth}".toString()
-    // lockHolderFLD = lockHolderFLD
-    return wait
+    String token = "${gtAppId()} ${meth} ${wnow()} ${Math.random()}".toString()
+    lockTimesFLD[semaSNum] = wnow()   // set before the holder token so a waiter never pairs a new token with an old time
+    lockHolderFLD[semaSNum] = token
+    return token
 }
 
 @CompileStatic
-static void releaseTheLock(String qname) {
+static void releaseTheLock(String qname, String token) {
     Integer semaNum = getSemaNum(qname)
     String semaSNum = semaNum.toString()
-    Semaphore sema = getSema(semaNum)
-    lockTimesFLD[semaSNum] = (Long)null
-    // lockTimesFLD = lockTimesFLD
-    lockHolderFLD[semaSNum] = sNULL
-    // lockHolderFLD = lockHolderFLD
-    sema.release()
+    Long g = gtLockGen(semaSNum)   // read before removing the token: if we stall after that, an overrider wins with g
+    if (token && lockHolderFLD.remove(semaSNum, token) && casLockGen(semaSNum, g)) {
+        lockTimesFLD.remove(semaSNum)
+        getSema(semaNum).release()
+    }
 }
 
-String gtDevId(dev) { return (String)dev.getId() }
+static String gtDevId(dev) { return (String)dev.getId() }
 
 String gtAppId() { return ((Long)app.getId()).toString() }
 
@@ -3149,6 +3310,7 @@ private Boolean getBoolDefSetting(String name, Boolean defVal=true) {
     }
     return getBoolSetting(name)
 }
+
 
 def appCssOverrideUI() {
     String css = '''<style>
