@@ -273,7 +273,9 @@ export class AccessoryManager {
         };
 
         accessory.hasDeviceFlag = (flag) => {
-            return accessory.context.deviceData?.customflags && Object.keys(accessory.context.deviceData.customflags).includes(flag);
+            // The app sends deviceflags
+            const flags = accessory.context.deviceData?.deviceflags ?? accessory.context.deviceData?.customflags;
+            return Object.keys(flags ?? {}).includes(flag);
         };
 
         // Label checks
