@@ -1,5 +1,6 @@
 ## [Unreleased]
 
+- [FIX] **Device Flags**: The "Lights (No Adaptive Lighting)" and fan 3/4/5/6-speed lists of the app now take effect; the plugin read `customflags`, but the app sends `deviceflags` (#262)
 - [FIX] **Carbon Dioxide Sensor**: CO2 level read the wrong attribute (carbonDioxideMeasurement) and showed no value in HomeKit
 - [FIX] **Air Quality Sensor**: Low-battery status follows the Battery capability, so "Remove Battery" removes it
 - [FIX] **Adaptive Lighting**: Device refreshes no longer fail with "A Controller with the type/id ... was already added" for adaptive lighting bulbs (same issue as #261)
