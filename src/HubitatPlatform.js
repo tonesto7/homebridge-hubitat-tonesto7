@@ -127,7 +127,7 @@ export default class HubitatPlatform {
 
             // Fetch devices from hub
             const resp = await this.client.getDevices();
-            if (!resp?.deviceList?.length) {
+            if (!Array.isArray(resp?.deviceList)) {
                 throw new Error("Invalid device list received");
             }
 
